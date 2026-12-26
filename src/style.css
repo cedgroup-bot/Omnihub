@@ -13,3 +13,20 @@
 
 /* Universal search */
 .globalsearch{display:flex;align-items:center;gap:10px;background:#0b1020;border:1px solid #8f79d955;border-radius:13px;padding:0 13px;margin:12px 0 16px}.globalsearch>span{font-size:22px;color:#c7b4ff}.globalsearch input{flex:1;min-width:0;background:transparent;border:0;outline:0;color:white;padding:14px 0;font:inherit}.searchquick{display:flex;justify-content:space-between;align-items:center;padding:15px;background:#11182a;border:1px solid var(--line);border-radius:12px;color:var(--muted);font-size:12px}.searchquick b{font-size:22px;color:#bda9ff}.searchgroup{margin:15px 0}.searchgroup> b{display:block;color:#aeb8cc;font-size:10px;text-transform:uppercase;letter-spacing:1.3px;margin:0 0 8px 3px}.searchresult{width:100%;display:flex;align-items:center;gap:11px;text-align:left;padding:10px;background:#111827;border:1px solid #293148;border-radius:12px;margin:6px 0}.searchresult>span:nth-child(2){flex:1;min-width:0}.searchresult b,.searchresult small{display:block}.searchresult b{font-size:12px}.searchresult small{font-size:10px;color:var(--muted);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.searchresult i{font-style:normal;color:var(--muted);font-size:20px}.searchresulticon{width:36px;height:36px;display:grid;place-items:center;border-radius:11px;background:#8e6cf52b;color:#d0c0ff}
+
+
+/* Unified all-destinations navigation polish */
+.nav button:focus-visible,.bottom button:focus-visible,.navprofile:focus-visible{outline:2px solid #bba5ff;outline-offset:3px}
+.nav button.active .ico{color:#e0d4ff;text-shadow:0 0 16px #a78bfa88}
+.nav button .navtext{white-space:nowrap}
+.bottom{box-shadow:0 -10px 35px #0003}
+.bottom button{transition:color .18s,transform .18s}
+.bottom button:active{transform:scale(.94)}
+.bottom button.active .bottomico{color:#e3d9ff}
+@media(max-width:700px){
+ .bottom{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));}
+ .bottom button{width:100%;min-width:0;gap:4px;padding:5px 1px}
+ .bottom button small{font-size:9px;white-space:nowrap;letter-spacing:-.2px}
+ .bottom button.active .bottomico{min-width:35px;padding:3px 8px}
+}
+@media(max-width:360px){.bottom button small{font-size:8px}.bottom button{font-size:16px}}
