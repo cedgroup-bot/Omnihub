@@ -50,8 +50,7 @@ public class OmniHubUpdaterPlugin extends Plugin {
     @PluginMethod
     public void downloadAndInstall(PluginCall call) {
         String url = call.getString("url");
-        String fileName = call.getString("fileName", "OmniHub-update.apk");
-        if (url == null || !url.startsWith("https://")) {
+            if (url == null || !url.startsWith("https://")) {
             call.reject("A secure HTTPS APK URL is required.");
             return;
         }
