@@ -7,7 +7,11 @@ java_root = root / "java"
 main_activity = next(java_root.rglob("MainActivity.java"), None)
 if main_activity is None:
     raise SystemExit("Capacitor MainActivity.java not found")
-source = main_activity.read_text()\npackage_match = re.search(r"^\\s*package\\s+([A-Za-z_][\\w.]*)\\s*;", source, re.M)\nif not package_match:\n    raise SystemExit("Could not determine Android package name")\npackage_name = package_match.group(1)
+source = main_activity.read_text()
+package_match = re.search(r"^\s*package\s+([A-Za-z_][\w.]*)\s*;", source, re.M)
+if not package_match:
+    raise SystemExit("Could not determine Android package name")
+package_name = package_match.group(1)
 if "OmniHubUpdaterPlugin.class" not in source:
     source = source.replace(
         "extends BridgeActivity {",
@@ -72,15 +76,19 @@ public class OmniHubUpdaterPlugin extends Plugin {
                 try (InputStream in = connection.getInputStream(); FileOutputStream out = new FileOutputStream(apk)) {
                     byte[] buffer = new byte[8192];
                     int count;
-                    long total = 0;\n                    long expected = connection.getContentLengthLong();\n                    JSObject initial = new JSObject(); initial.put("percent", 0); initial.put("indeterminate", expected <= 0); initial.put("status", "Downloading update"); notifyListeners("downloadProgress", initial);
+                    long total = 0;
+                    long expected = connection.getContentLengthLong();
+                    JSObject initial = new JSObject(); initial.put("percent", 0); initial.put("indeterminate", expected <= 0); initial.put("status", "Downloading update"); notifyListeners("downloadProgress", initial);
                     while ((count = in.read(buffer)) != -1) {
                         total += count;
                         if (total > 100L * 1024L * 1024L) throw new Exception("APK exceeded the 100 MB safety limit.");
-                        out.write(buffer, 0, count);\n                        JSObject progress = new JSObject(); progress.put("downloadedBytes", total); progress.put("totalBytes", expected); progress.put("indeterminate", expected <= 0); progress.put("percent", expected > 0 ? Math.min(99, (int)(total * 100L / expected)) : 0); progress.put("status", "Downloading update"); notifyListeners("downloadProgress", progress);
+                        out.write(buffer, 0, count);
+                        JSObject progress = new JSObject(); progress.put("downloadedBytes", total); progress.put("totalBytes", expected); progress.put("indeterminate", expected <= 0); progress.put("percent", expected > 0 ? Math.min(99, (int)(total * 100L / expected)) : 0); progress.put("status", "Downloading update"); notifyListeners("downloadProgress", progress);
                     }
                     out.getFD().sync();
                 }
-                if (!apk.isFile() || apk.length() < 1024) throw new Exception("Downloaded APK is incomplete.");\n                try (InputStream check = new java.io.FileInputStream(apk)) { if (check.read() != 0x50 || check.read() != 0x4b) throw new Exception("Downloaded file is not a valid APK archive."); }
+                if (!apk.isFile() || apk.length() < 1024) throw new Exception("Downloaded APK is incomplete.");
+                try (InputStream check = new java.io.FileInputStream(apk)) { if (check.read() != 0x50 || check.read() != 0x4b) throw new Exception("Downloaded file is not a valid APK archive."); }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !getContext().getPackageManager().canRequestPackageInstalls()) {
                     Intent settings = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                         Uri.parse("package:" + getContext().getPackageName()));
@@ -108,7 +116,7 @@ public class OmniHubUpdaterPlugin extends Plugin {
         });
     }
 }
-""")
+""".replace("__PACKAGE_NAME__", package_name))
 
 manifest = root / "AndroidManifest.xml"
 xml = manifest.read_text()
