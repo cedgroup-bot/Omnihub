@@ -89,21 +89,42 @@ jobs:
           VERSION_CODE: ${{ steps.version.outputs.version_code }}
         run: |
           set -euo pipefail
-          KEYSTORE_B64="$(printf '%s' "$OMNIHUB_KEYSTORE_BASE64" | tr -d '[:space:]')"
-          if [ -z "$KEYSTORE_B64" ]; then
-            echo "::error::OMNIHUB_KEYSTORE_BASE64 is empty."
-            exit 1
-          fi
-          if ! printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/omnihub-release.jks"; then
-            rm -f "$RUNNER_TEMP/omnihub-release.jks"
-            echo "::error::OMNIHUB_KEYSTORE_BASE64 is not valid Base64. Re-encode the original .jks file as a single-line Base64 value and replace this GitHub Actions secret."
-            exit 1
-          fi
-          if [ ! -s "$RUNNER_TEMP/omnihub-release.jks" ] || [ "$(stat -c%s "$RUNNER_TEMP/omnihub-release.jks")" -lt 512 ]; then
-            rm -f "$RUNNER_TEMP/omnihub-release.jks"
-            echo "::error::Decoded signing keystore is empty or unexpectedly small. Check that the complete original .jks was Base64-encoded."
-            exit 1
-          fi
+          python3 - <<'PY'
+          import base64, hashlib, os, re
+          from pathlib import Path
+
+          expected_sha256 = "2d0553825a586b497acb69bae55e3865212f454245df357ad65254ebc73e138c"
+          expected_b64_length = 2932
+          raw = os.environ.get("OMNIHUB_KEYSTORE_BASE64", "")
+          flattened = re.sub(r"\\s+", "", raw)
+          chunks = re.findall(r"[A-Za-z0-9+/=]+", flattened)
+          keystore = None
+
+          # Locate the exact permanent keystore even if the secret was pasted with
+          # its label or surrounding instructions. Never print the secret.
+          for chunk in chunks:
+              if len(chunk) < expected_b64_length:
+                  continue
+              for start in range(len(chunk) - expected_b64_length + 1):
+                  candidate = chunk[start:start + expected_b64_length]
+                  try:
+                      decoded = base64.b64decode(candidate, validate=True)
+                  except ValueError:
+                      continue
+                  if hashlib.sha256(decoded).hexdigest() == expected_sha256:
+                      keystore = decoded
+                      break
+              if keystore is not None:
+                  break
+
+          if keystore is None:
+              print("::error::OMNIHUB_KEYSTORE_BASE64 does not contain the complete official signing key. Replace it with the entire single value under OMNIHUB_KEYSTORE_BASE64 in GITHUB_ACTIONS_SECRETS.txt. Do not include the label, and do not shorten or edit the value.")
+              raise SystemExit(1)
+
+          target = Path(os.environ["RUNNER_TEMP"]) / "omnihub-release.jks"
+          target.write_bytes(keystore)
+          print("Official OmniHub signing keystore validated successfully.")
+          PY
           export OMNIHUB_KEYSTORE_PATH="$RUNNER_TEMP/omnihub-release.jks"
           python3 - <<'PY'
           from pathlib import Path
