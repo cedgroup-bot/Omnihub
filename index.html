@@ -1,1 +1,12 @@
-<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#090b14"><meta name="description" content="OmniHub — your world, connected"><title>OmniHub</title></head><body><div id="app"></div><script type="module" src="/src/main.js"></script></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#080612"><meta name="description" content="OmniHub — your social universe">
+<link rel="icon" type="image/svg+xml" href="/icon.svg"><title>OmniHub</title>
+<style>
+#boot-splash{position:fixed;inset:0;z-index:99999;display:grid;place-content:center;justify-items:center;gap:20px;background:radial-gradient(ellipse at 50% 42%,#28104b 0%,#100a20 38%,#050611 78%);transition:opacity .45s ease,visibility .45s ease;color:#fff;font-family:system-ui,sans-serif}#boot-splash img{width:148px;height:148px;filter:drop-shadow(0 0 30px #8b43ff88)}#boot-splash strong{font-size:38px;letter-spacing:-1.8px}#boot-splash strong span{color:#a66aff}#boot-splash small{font-size:10px;letter-spacing:4px;color:#b9a6e6}#boot-splash.hide{opacity:0;visibility:hidden;pointer-events:none}
+</style>
+</head>
+<body><div id="boot-splash" aria-label="Loading OmniHub"><img src="/icon.svg" alt="OmniHub"><strong>Omni<span>Hub</span></strong><small>YOUR SOCIAL UNIVERSE</small></div><div id="app"></div><script type="module" src="/src/main.js"></script><script>window.addEventListener('load',()=>setTimeout(()=>document.getElementById('boot-splash')?.classList.add('hide'),650));</script></body>
+</html>
