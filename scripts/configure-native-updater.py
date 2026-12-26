@@ -1,0 +1,140 @@
+#!/usr/bin/env python3
+from pathlib import Path
+import re
+
+root = Path("android/app/src/main")
+java_root = root / "java"
+main_activity = next(java_root.rglob("MainActivity.java"), None)
+if main_activity is None:
+    raise SystemExit("Capacitor MainActivity.java not found")
+source = main_activity.read_text()
+if "OmniHubUpdaterPlugin.class" not in source:
+    source = source.replace(
+        "extends BridgeActivity {",
+        """extends BridgeActivity {
+    @Override
+    public void onCreate(android.os.Bundle savedInstanceState) {
+        registerPlugin(OmniHubUpdaterPlugin.class);
+        super.onCreate(savedInstanceState);
+    }
+"""
+    )
+    main_activity.write_text(source)
+
+package_dir = main_activity.parent
+plugin = package_dir / "OmniHubUpdaterPlugin.java"
+plugin.write_text("""package com.omnihub.social;
+
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Build;
+import android.provider.Settings;
+import androidx.core.content.FileProvider;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.JSObject;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+@CapacitorPlugin(name = "OmniHubUpdater")
+public class OmniHubUpdaterPlugin extends Plugin {
+    private final ExecutorService executor = Executors.newSingleThreadExecutor();
+
+    @PluginMethod
+    public void downloadAndInstall(PluginCall call) {
+        String url = call.getString("url");
+        String fileName = call.getString("fileName", "OmniHub-update.apk");
+        if (url == null || !url.startsWith("https://")) {
+            call.reject("A secure HTTPS APK URL is required.");
+            return;
+        }
+        executor.execute(() -> {
+            HttpURLConnection connection = null;
+            try {
+                File folder = new File(getContext().getCacheDir(), "updates");
+                if (!folder.exists() && !folder.mkdirs()) throw new Exception("Could not create update folder.");
+                File apk = new File(folder, "OmniHub-update.apk");
+                connection = (HttpURLConnection) new URL(url).openConnection();
+                connection.setConnectTimeout(20000);
+                connection.setReadTimeout(60000);
+                connection.setInstanceFollowRedirects(true);
+                connection.setRequestProperty("Accept", "application/vnd.android.package-archive");
+                connection.connect();
+                int status = connection.getResponseCode();
+                if (status < 200 || status >= 300) throw new Exception("Download failed (HTTP " + status + ").");
+                if (connection.getContentLengthLong() > 100L * 1024L * 1024L) throw new Exception("APK is larger than the 100 MB safety limit.");
+                try (InputStream in = connection.getInputStream(); FileOutputStream out = new FileOutputStream(apk)) {
+                    byte[] buffer = new byte[8192];
+                    int count;
+                    long total = 0;
+                    while ((count = in.read(buffer)) != -1) {
+                        total += count;
+                        if (total > 100L * 1024L * 1024L) throw new Exception("APK exceeded the 100 MB safety limit.");
+                        out.write(buffer, 0, count);
+                    }
+                    out.getFD().sync();
+                }
+                if (!apk.isFile() || apk.length() < 1024) throw new Exception("Downloaded APK is incomplete.");
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !getContext().getPackageManager().canRequestPackageInstalls()) {
+                    Intent settings = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + getContext().getPackageName()));
+                    settings.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    getContext().startActivity(settings);
+                    JSObject result = new JSObject();
+                    result.put("needsPermission", true);
+                    call.resolve(result);
+                    return;
+                }
+                Uri contentUri = FileProvider.getUriForFile(getContext(),
+                    getContext().getPackageName() + ".fileprovider", apk);
+                Intent install = new Intent(Intent.ACTION_VIEW);
+                install.setDataAndType(contentUri, "application/vnd.android.package-archive");
+                install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                getContext().startActivity(install);
+                JSObject result = new JSObject();
+                result.put("needsPermission", false);
+                call.resolve(result);
+            } catch (Exception e) {
+                call.reject("Could not prepare the OmniHub update: " + e.getMessage(), e);
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        });
+    }
+}
+""")
+
+manifest = root / "AndroidManifest.xml"
+xml = manifest.read_text()
+permission = '<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />'
+if permission not in xml:
+    xml = xml.replace("<application", permission + "\n    <application", 1)
+provider = """        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/omnihub_file_paths" />
+        </provider>
+"""
+if "androidx.core.content.FileProvider" not in xml:
+    xml = xml.replace("</application>", provider + "    </application>")
+manifest.write_text(xml)
+
+xml_dir = root / "res" / "xml"
+xml_dir.mkdir(parents=True, exist_ok=True)
+(xml_dir / "omnihub_file_paths.xml").write_text("""<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <cache-path name="updates" path="updates/" />
+</paths>
+""")
+print("Configured OmniHub native APK updater.")
