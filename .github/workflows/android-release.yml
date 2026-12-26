@@ -96,7 +96,7 @@ jobs:
           expected_sha256 = "2d0553825a586b497acb69bae55e3865212f454245df357ad65254ebc73e138c"
           expected_b64_length = 2932
           raw = os.environ.get("OMNIHUB_KEYSTORE_BASE64", "")
-          flattened = re.sub(r"\\s+", "", raw)
+          flattened = re.sub(r"\s+", "", raw)
           chunks = re.findall(r"[A-Za-z0-9+/=]+", flattened)
           keystore = None
 
