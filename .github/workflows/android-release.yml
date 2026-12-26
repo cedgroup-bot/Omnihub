@@ -134,6 +134,40 @@ jobs:
       - name: Rename APK
         run: cp android/app/build/outputs/apk/release/app-release.apk "OmniHub-v${{ steps.version.outputs.version }}.apk"
 
+      - name: Verify APK integrity, package identity, version and signature
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="OmniHub-v${{ steps.version.outputs.version }}.apk"
+          test -s "$APK"
+          test "$(stat -c%s "$APK")" -gt 1048576
+          unzip -t "$APK"
+          BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n1)"
+          test -x "$BUILD_TOOLS/apksigner"
+          test -x "$BUILD_TOOLS/aapt"
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK"
+          BADGING="$("$BUILD_TOOLS/aapt" dump badging "$APK")"
+          echo "$BADGING" | head -n 1
+          echo "$BADGING" | grep -F "package: name='com.omnihub.social'"
+          echo "$BADGING" | grep -F "versionName='${{ steps.version.outputs.version }}'"
+          EXPECTED_CODE="${{ steps.version.outputs.version_code }}"
+          echo "$BADGING" | grep -F "versionCode='$EXPECTED_CODE'"
+          sha256sum "$APK" | tee "$APK.sha256"
+          echo "APK integrity, package identity, version and APK signature checks passed."
+
+      - name: Install and launch APK on Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          script: |
+            adb install "OmniHub-v${{ steps.version.outputs.version }}.apk"
+            adb shell monkey -p com.omnihub.social 1
+            sleep 8
+            adb shell dumpsys package com.omnihub.social | grep -E 'versionName=|versionCode='
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
