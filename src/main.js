@@ -1,5 +1,6 @@
 import './style.css';
 import { Browser } from '@capacitor/browser';
+import { App } from '@capacitor/app';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 const OmniHubUpdater = registerPlugin('OmniHubUpdater');
 const people=[{id:'you',name:'You',handle:'@you',avatar:'https://i.pravatar.cc/100?img=5',bio:'Making connections on OmniHub ✨'},{id:'maya',name:'Maya Santos',handle:'@mayas',avatar:'https://i.pravatar.cc/100?img=47',bio:'Collecting moments, not things ✨',verified:true},{id:'leo',name:'Leo Cruz',handle:'@leocruz',avatar:'https://i.pravatar.cc/100?img=12',bio:'Design • travel • good coffee'},{id:'nina',name:'Nina Reyes',handle:'@ninareyes',avatar:'https://i.pravatar.cc/100?img=44',bio:'A little bit of everything 🌿'},{id:'kai',name:'Kai Morgan',handle:'@kaim',avatar:'https://i.pravatar.cc/100?img=11',bio:'Creator and storyteller'}];
@@ -12,7 +13,8 @@ const UPDATE_API='https://api.github.com/repos/cedgroup-bot/Omnihub/releases/lat
 let latestRelease=null,updateCheckError='';
 const compareVersions=(a,b)=>{const x=String(a).replace(/^v/i,'').split('.').map(Number),y=String(b).replace(/^v/i,'').split('.').map(Number);for(let i=0;i<3;i++){if((x[i]||0)>(y[i]||0))return 1;if((x[i]||0)<(y[i]||0))return -1}return 0};
 async function openRelease(url){try{if(Capacitor.isNativePlatform())await Browser.open({url});else window.open(url,'_blank','noopener,noreferrer')}catch{notify('Could not open the download page. Please try again.')}}
-let updateProgressListener=null;
+let updateProgressListener=null,updatePermissionPending=false;
+if(Capacitor.isNativePlatform()) App.addListener('appStateChange',async({isActive})=>{if(!isActive||!updatePermissionPending)return;updatePermissionPending=false;try{const result=await OmniHubUpdater.installDownloadedUpdate();if(result?.needsPermission){updatePermissionPending=true;notify('Allow OmniHub to install unknown apps in Android settings.')}else{S.updateProgress={percent:100,status:'Download complete · approve installation in Android',indeterminate:true};render()}}catch(error){S.updateProgress=null;render();notify(error?.message||'Could not continue the update installation.')}});
 async function installLatestUpdate(release){
  const asset=(release.assets||[]).find(x=>String(x.name||'').toLowerCase().endsWith('.apk'));
  if(!asset){notify('The latest release does not include an APK.');return}
@@ -27,7 +29,7 @@ async function installLatestUpdate(release){
   }
   const result=await OmniHubUpdater.downloadAndInstall({url:asset.browser_download_url,fileName:asset.name});
   if(updateProgressListener){await updateProgressListener.remove();updateProgressListener=null}
-  if(result?.needsPermission){S.updateProgress=null;render();notify('Allow OmniHub to install unknown apps in Android settings, then tap Install update again.')}
+  if(result?.needsPermission){updatePermissionPending=true;S.updateProgress=null;render();notify('Allow OmniHub to install unknown apps. OmniHub will continue when you return.')}
   else{S.updateProgress={percent:100,status:'Download complete · approve installation in Android',indeterminate:true};render();setTimeout(()=>{S.updateProgress=null;render()},9000)}
  }catch(error){
   if(updateProgressListener){try{await updateProgressListener.remove()}catch{}updateProgressListener=null}
