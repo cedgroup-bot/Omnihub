@@ -115,3 +115,17 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .update-version{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:14px;margin:14px 0;border:1px solid #ffffff18;border-radius:14px;background:linear-gradient(135deg,#8d62f51c,#299eae12)}
 .update-version span{font-size:9px;letter-spacing:1px;color:#9ba8c2}.update-version b{font-size:14px;color:#eee8ff}.update-version i{font-style:normal;color:#a78bfa;font-size:18px}.update-hint{padding:12px;border-radius:11px;background:#8d75d61a;color:#c9c2dc;font-size:12px;line-height:1.6}
 .menuitems button[data-action="check-updates"]{display:flex;align-items:center;justify-content:space-between}.menuitems button[data-action="check-updates"] small{color:#9f8be0;font-size:10px}
+
+
+/* Native APK update progress */
+.update-progress-backdrop{position:fixed;inset:0;z-index:80;display:grid;place-items:center;padding:20px;background:#030611d9;backdrop-filter:blur(12px)}
+.update-progress-card{width:min(390px,100%);padding:25px 22px;border:1px solid #a78bfa45;border-radius:22px;background:linear-gradient(145deg,#1b2340,#101726);box-shadow:0 25px 90px #000b;text-align:center}
+.update-progress-mark{display:grid;place-items:center;width:48px;height:48px;margin:0 auto 14px;border-radius:16px;background:linear-gradient(135deg,#9168ed,#299eae);font-size:24px;box-shadow:0 8px 25px #7656ed55}
+.update-progress-card>b{font:700 19px 'Space Grotesk';color:#f4f0ff}
+.update-progress-card>p{margin:8px 0 17px;color:#aeb8cc;font-size:12px;line-height:1.5}
+.update-progress-track{height:9px;overflow:hidden;border-radius:20px;background:#080e1c;border:1px solid #ffffff12}
+.update-progress-track>i{display:block;height:100%;border-radius:20px;background:linear-gradient(90deg,#9168ed,#477fe1,#36c5c9);transition:width .18s ease}
+.update-progress-track>i.is-indeterminate{width:35%;animation:omni-progress 1.2s ease-in-out infinite alternate}
+.update-progress-card>strong{display:block;margin-top:12px;color:#e5dcff;font-size:18px;font-variant-numeric:tabular-nums}
+.update-progress-card>small{display:block;margin-top:5px;color:#8794ad;font-size:10px}
+@keyframes omni-progress{from{transform:translateX(0)}to{transform:translateX(185%)}}
