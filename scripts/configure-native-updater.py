@@ -93,8 +93,7 @@ public class OmniHubUpdaterPlugin extends Plugin {
                     }
                     out.getFD().sync();
                 }
-                if (!apk.isFile() || apk.length() < 1024) throw new Exception("Downloaded APK is incomplete.");
-                try (InputStream check = new java.io.FileInputStream(apk)) { if (check.read() != 0x50 || check.read() != 0x4b) throw new Exception("Downloaded file is not a valid APK archive."); }
+                verifyUpdateApk(apk);
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !getContext().getPackageManager().canRequestPackageInstalls()) {
                     Intent settings = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                         Uri.parse("package:" + getContext().getPackageName()));
@@ -127,15 +126,32 @@ public class OmniHubUpdaterPlugin extends Plugin {
             }
             File apk = new File(new File(getContext().getCacheDir(), "updates"), "OmniHub-update.apk");
             if (!apk.isFile() || apk.length() < 1024) throw new Exception("The downloaded update is no longer available. Please download it again.");
-            try (InputStream check = new java.io.FileInputStream(apk)) {
-                if (check.read() != 0x50 || check.read() != 0x4b) throw new Exception("Downloaded file is not a valid APK archive.");
-            }
+            verifyUpdateApk(apk);
             launchInstaller(apk);
             JSObject result = new JSObject();
             result.put("needsPermission", false);
             call.resolve(result);
         } catch (Exception e) {
             call.reject("Could not continue the OmniHub update: " + e.getMessage(), e);
+        }
+    }
+
+    private void verifyUpdateApk(File apk) throws Exception {
+        if (!apk.isFile() || apk.length() < 1024) throw new Exception("Downloaded APK is incomplete.");
+        try (InputStream check = new java.io.FileInputStream(apk)) {
+            if (check.read() != 0x50 || check.read() != 0x4b) throw new Exception("Downloaded file is not a valid APK archive.");
+        }
+        android.content.pm.PackageManager pm = getContext().getPackageManager();
+        android.content.pm.PackageInfo candidate = pm.getPackageArchiveInfo(apk.getAbsolutePath(), 0);
+        if (candidate == null || candidate.applicationInfo == null) throw new Exception("Android could not read the downloaded APK package.");
+        if (!getContext().getPackageName().equals(candidate.packageName)) {
+            throw new Exception("This APK is not an OmniHub update. Your installed app was not changed.");
+        }
+        android.content.pm.PackageInfo installed = pm.getPackageInfo(getContext().getPackageName(), 0);
+        long candidateVersion = Build.VERSION.SDK_INT >= 28 ? candidate.getLongVersionCode() : candidate.versionCode;
+        long installedVersion = Build.VERSION.SDK_INT >= 28 ? installed.getLongVersionCode() : installed.versionCode;
+        if (candidateVersion <= installedVersion) {
+            throw new Exception("The downloaded OmniHub APK is not newer than your installed version.");
         }
     }
 
