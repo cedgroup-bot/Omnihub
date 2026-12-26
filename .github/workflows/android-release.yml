@@ -39,17 +39,62 @@ jobs:
 
       - name: Verify permanent signing key secrets
         env:
-          KEYSTORE: ${{ secrets.OMNIHUB_KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.OMNIHUB_STORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.OMNIHUB_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.OMNIHUB_KEY_PASSWORD }}
+          OMNIHUB_KEYSTORE_BASE64: ${{ secrets.OMNIHUB_KEYSTORE_BASE64 }}
+          OMNIHUB_STORE_PASSWORD: ${{ secrets.OMNIHUB_STORE_PASSWORD }}
+          OMNIHUB_KEY_ALIAS: ${{ secrets.OMNIHUB_KEY_ALIAS }}
+          OMNIHUB_KEY_PASSWORD: ${{ secrets.OMNIHUB_KEY_PASSWORD }}
+        shell: bash
         run: |
-          for value in "$KEYSTORE" "$STORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD"; do
+          set -euo pipefail
+          for value in "$OMNIHUB_KEYSTORE_BASE64" "$OMNIHUB_STORE_PASSWORD" "$OMNIHUB_KEY_ALIAS" "$OMNIHUB_KEY_PASSWORD"; do
             if [ -z "$value" ]; then
-              echo "::error::Add OMNIHUB_KEYSTORE_BASE64, OMNIHUB_STORE_PASSWORD, OMNIHUB_KEY_ALIAS and OMNIHUB_KEY_PASSWORD in GitHub Settings > Secrets and variables > Actions."
+              echo "::error::One or more required OmniHub signing secrets are missing. Check GitHub Settings > Secrets and variables > Actions."
               exit 1
             fi
           done
+
+          # Validate the exact permanent keystore before installing dependencies.
+          # Never print the secret, decoded keystore, or passwords to the log.
+          python3 - <<'PY'
+          import base64
+          import hashlib
+          import os
+          import re
+          from pathlib import Path
+
+          expected_sha256 = "2d0553825a586b497acb69bae55e3865212f454245df357ad65254ebc73e138c"
+          expected_b64_length = 2932
+          raw = os.environ.get("OMNIHUB_KEYSTORE_BASE64", "")
+          flattened = re.sub(r"\s+", "", raw)
+          chunks = re.findall(r"[A-Za-z0-9+/=]+", flattened)
+          keystore = None
+
+          # Accept a clean Base64 value or a value pasted with labels/instructions.
+          for chunk in chunks:
+              if len(chunk) < expected_b64_length:
+                  continue
+              for start in range(len(chunk) - expected_b64_length + 1):
+                  candidate = chunk[start:start + expected_b64_length]
+                  try:
+                      decoded = base64.b64decode(candidate, validate=True)
+                  except Exception:
+                      continue
+                  if hashlib.sha256(decoded).hexdigest() == expected_sha256:
+                      keystore = decoded
+                      break
+              if keystore is not None:
+                  break
+
+          if keystore is None:
+              print("::error::OMNIHUB_KEYSTORE_BASE64 does not match the approved OmniHub release keystore.")
+              print("::error::Replace only this GitHub Actions secret with the complete OMNIHUB_KEYSTORE_BASE64 value from the official signing kit. Do not use a different keystore.")
+              raise SystemExit(1)
+
+          target = Path(os.environ["RUNNER_TEMP"]) / "omnihub-release.jks"
+          target.write_bytes(keystore)
+          target.chmod(0o600)
+          print("Approved OmniHub release keystore fingerprint validated.")
+          PY
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -90,43 +135,6 @@ jobs:
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import base64, hashlib, os, re
-          from pathlib import Path
-
-          expected_sha256 = "2d0553825a586b497acb69bae55e3865212f454245df357ad65254ebc73e138c"
-          expected_b64_length = 2932
-          raw = os.environ.get("OMNIHUB_KEYSTORE_BASE64", "")
-          flattened = re.sub(r"\s+", "", raw)
-          chunks = re.findall(r"[A-Za-z0-9+/=]+", flattened)
-          keystore = None
-
-          # Locate the exact permanent keystore even if the secret was pasted with
-          # its label or surrounding instructions. Never print the secret.
-          for chunk in chunks:
-              if len(chunk) < expected_b64_length:
-                  continue
-              for start in range(len(chunk) - expected_b64_length + 1):
-                  candidate = chunk[start:start + expected_b64_length]
-                  try:
-                      decoded = base64.b64decode(candidate, validate=True)
-                  except ValueError:
-                      continue
-                  if hashlib.sha256(decoded).hexdigest() == expected_sha256:
-                      keystore = decoded
-                      break
-              if keystore is not None:
-                  break
-
-          if keystore is None:
-              print("::error::OMNIHUB_KEYSTORE_BASE64 does not contain the complete official signing key. Replace it with the entire single value under OMNIHUB_KEYSTORE_BASE64 in GITHUB_ACTIONS_SECRETS.txt. Do not include the label, and do not shorten or edit the value.")
-              raise SystemExit(1)
-
-          target = Path(os.environ["RUNNER_TEMP"]) / "omnihub-release.jks"
-          target.write_bytes(keystore)
-          print("Official OmniHub signing keystore validated successfully.")
-          PY
-          export OMNIHUB_KEYSTORE_PATH="$RUNNER_TEMP/omnihub-release.jks"
-          python3 - <<'PY'
           from pathlib import Path
           import os, re
           path = Path("android/app/build.gradle")
@@ -157,6 +165,16 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+
+      - name: Validate release keystore password and alias
+        env:
+          OMNIHUB_STORE_PASSWORD: ${{ secrets.OMNIHUB_STORE_PASSWORD }}
+          OMNIHUB_KEY_ALIAS: ${{ secrets.OMNIHUB_KEY_ALIAS }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          keytool -list -keystore "$RUNNER_TEMP/omnihub-release.jks" -storepass "$OMNIHUB_STORE_PASSWORD" -alias "$OMNIHUB_KEY_ALIAS" >/dev/null
+          echo "Release keystore password and key alias validated."
 
       - name: Build signed release APK
         working-directory: android
