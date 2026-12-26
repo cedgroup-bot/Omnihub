@@ -23,6 +23,8 @@ jobs:
         run: npm run build
       - name: Add Android platform
         run: npx cap add android
+      - name: Configure native in-app APK updater
+        run: python3 scripts/configure-native-updater.py
       - name: Generate OmniHub brand assets
         run: npm run brand:assets
       - name: Generate native Android launcher and splash resources
