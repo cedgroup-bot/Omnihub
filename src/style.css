@@ -109,3 +109,9 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
  .modal{max-height:88dvh;overflow:auto;border-radius:22px 22px 16px 16px;padding:19px}
 }
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{transition-duration:.01ms!important;animation-duration:.01ms!important;animation-iteration-count:1!important}}
+
+
+/* OmniHub update center */
+.update-version{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:14px;margin:14px 0;border:1px solid #ffffff18;border-radius:14px;background:linear-gradient(135deg,#8d62f51c,#299eae12)}
+.update-version span{font-size:9px;letter-spacing:1px;color:#9ba8c2}.update-version b{font-size:14px;color:#eee8ff}.update-version i{font-style:normal;color:#a78bfa;font-size:18px}.update-hint{padding:12px;border-radius:11px;background:#8d75d61a;color:#c9c2dc;font-size:12px;line-height:1.6}
+.menuitems button[data-action="check-updates"]{display:flex;align-items:center;justify-content:space-between}.menuitems button[data-action="check-updates"] small{color:#9f8be0;font-size:10px}
