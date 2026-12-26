@@ -177,8 +177,8 @@ jobs:
           BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n1)"
           CURRENT_VERIFY="$("$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$CURRENT_APK" 2>&1)" || { echo "::error::Current APK signature verification failed:"; printf '%s\n' "$CURRENT_VERIFY"; exit 1; }
           PREVIOUS_VERIFY="$("$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$RUNNER_TEMP/OmniHub-previous.apk" 2>&1)" || { echo "::error::Published APK signature verification failed:"; printf '%s\n' "$PREVIOUS_VERIFY"; exit 1; }
-          CURRENT_CERT="$(printf '%s\n' "$CURRENT_VERIFY" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | tr -d '\r' | head -n1)"
-          PREVIOUS_CERT="$(printf '%s\n' "$PREVIOUS_VERIFY" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | tr -d '\r' | head -n1)"
+          CURRENT_CERT="$(printf '%s\n' "$CURRENT_VERIFY" | sed -nE 's/.*certificate SHA-256 digest: ([[:xdigit:]]+).*/\1/p' | tr -d '\r' | head -n1)"
+          PREVIOUS_CERT="$(printf '%s\n' "$PREVIOUS_VERIFY" | sed -nE 's/.*certificate SHA-256 digest: ([[:xdigit:]]+).*/\1/p' | tr -d '\r' | head -n1)"
           if [ -z "$CURRENT_CERT" ]; then echo "::error::Could not extract current APK certificate fingerprint."; printf '%s\n' "$CURRENT_VERIFY"; exit 1; fi
           if [ -z "$PREVIOUS_CERT" ]; then echo "::error::Could not extract published APK certificate fingerprint."; printf '%s\n' "$PREVIOUS_VERIFY"; exit 1; fi
           echo "Published APK certificate SHA-256: $PREVIOUS_CERT"
