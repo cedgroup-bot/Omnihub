@@ -13,17 +13,23 @@ if not package_match:
     raise SystemExit("Could not determine Android package name")
 package_name = package_match.group(1)
 if "OmniHubUpdaterPlugin.class" not in source:
+    marker = "extends BridgeActivity {"
+    if marker not in source:
+        raise SystemExit("Could not safely register OmniHubUpdaterPlugin: BridgeActivity declaration not found")
     source = source.replace(
-        "extends BridgeActivity {",
+        marker,
         """extends BridgeActivity {
     @Override
     public void onCreate(android.os.Bundle savedInstanceState) {
         registerPlugin(OmniHubUpdaterPlugin.class);
         super.onCreate(savedInstanceState);
     }
-"""
+""",
+        1,
     )
     main_activity.write_text(source)
+if source.count("registerPlugin(OmniHubUpdaterPlugin.class);") != 1:
+    raise SystemExit("OmniHubUpdaterPlugin registration is missing or duplicated")
 
 package_dir = main_activity.parent
 plugin = package_dir / "OmniHubUpdaterPlugin.java"
@@ -99,12 +105,7 @@ public class OmniHubUpdaterPlugin extends Plugin {
                     call.resolve(result);
                     return;
                 }
-                Uri contentUri = FileProvider.getUriForFile(getContext(),
-                    getContext().getPackageName() + ".fileprovider", apk);
-                Intent install = new Intent(Intent.ACTION_VIEW);
-                install.setDataAndType(contentUri, "application/vnd.android.package-archive");
-                install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
-                getContext().startActivity(install);
+                launchInstaller(apk);
                 JSObject result = new JSObject();
                 result.put("needsPermission", false);
                 call.resolve(result);
@@ -114,6 +115,37 @@ public class OmniHubUpdaterPlugin extends Plugin {
                 if (connection != null) connection.disconnect();
             }
         });
+    }
+    @PluginMethod
+    public void installDownloadedUpdate(PluginCall call) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !getContext().getPackageManager().canRequestPackageInstalls()) {
+                JSObject result = new JSObject();
+                result.put("needsPermission", true);
+                call.resolve(result);
+                return;
+            }
+            File apk = new File(new File(getContext().getCacheDir(), "updates"), "OmniHub-update.apk");
+            if (!apk.isFile() || apk.length() < 1024) throw new Exception("The downloaded update is no longer available. Please download it again.");
+            try (InputStream check = new java.io.FileInputStream(apk)) {
+                if (check.read() != 0x50 || check.read() != 0x4b) throw new Exception("Downloaded file is not a valid APK archive.");
+            }
+            launchInstaller(apk);
+            JSObject result = new JSObject();
+            result.put("needsPermission", false);
+            call.resolve(result);
+        } catch (Exception e) {
+            call.reject("Could not continue the OmniHub update: " + e.getMessage(), e);
+        }
+    }
+
+    private void launchInstaller(File apk) throws Exception {
+        Uri contentUri = FileProvider.getUriForFile(getContext(),
+            getContext().getPackageName() + ".fileprovider", apk);
+        Intent install = new Intent(Intent.ACTION_VIEW);
+        install.setDataAndType(contentUri, "application/vnd.android.package-archive");
+        install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+        getContext().startActivity(install);
     }
 }
 """.replace("__PACKAGE_NAME__", package_name))
