@@ -88,7 +88,22 @@ jobs:
           VERSION_NAME: ${{ steps.version.outputs.version }}
           VERSION_CODE: ${{ steps.version.outputs.version_code }}
         run: |
-          echo "$OMNIHUB_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/omnihub-release.jks"
+          set -euo pipefail
+          KEYSTORE_B64="$(printf '%s' "$OMNIHUB_KEYSTORE_BASE64" | tr -d '[:space:]')"
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::error::OMNIHUB_KEYSTORE_BASE64 is empty."
+            exit 1
+          fi
+          if ! printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/omnihub-release.jks"; then
+            rm -f "$RUNNER_TEMP/omnihub-release.jks"
+            echo "::error::OMNIHUB_KEYSTORE_BASE64 is not valid Base64. Re-encode the original .jks file as a single-line Base64 value and replace this GitHub Actions secret."
+            exit 1
+          fi
+          if [ ! -s "$RUNNER_TEMP/omnihub-release.jks" ] || [ "$(stat -c%s "$RUNNER_TEMP/omnihub-release.jks")" -lt 512 ]; then
+            rm -f "$RUNNER_TEMP/omnihub-release.jks"
+            echo "::error::Decoded signing keystore is empty or unexpectedly small. Check that the complete original .jks was Base64-encoded."
+            exit 1
+          fi
           export OMNIHUB_KEYSTORE_PATH="$RUNNER_TEMP/omnihub-release.jks"
           python3 - <<'PY'
           from pathlib import Path
