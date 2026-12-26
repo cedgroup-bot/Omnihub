@@ -27,9 +27,10 @@ This is an installable UI/demo build. Real multi-device messaging, user accounts
 ## Self-hosted Android updates (no app store)
 
 - Create a permanent Android release-signing keystore once and keep a secure backup. Never commit the keystore or passwords to this repository.
-- Add these GitHub Actions repository secrets: `OMNIHUB_KEYSTORE_BASE64` (base64-encoded `.jks` file), `OMNIHUB_STORE_PASSWORD`, `OMNIHUB_KEY_ALIAS`, and `OMNIHUB_KEY_PASSWORD`.
+- Generate a permanent keystore on a trusted computer: `keytool -genkeypair -v -keystore omnihub-release.jks -alias omnihub -keyalg RSA -keysize 2048 -validity 10000`. Keep the `.jks` file and passwords backed up securely; never commit them.
+- Convert the keystore to one base64 line (`base64 omnihub-release.jks | tr -d '\\n'` on Linux/macOS, or `[Convert]::ToBase64String([IO.File]::ReadAllBytes('omnihub-release.jks'))` in PowerShell). Add GitHub Actions repository secrets: `OMNIHUB_KEYSTORE_BASE64` (the base64 output), `OMNIHUB_STORE_PASSWORD`, `OMNIHUB_KEY_ALIAS` (for the command above, `omnihub`), and `OMNIHUB_KEY_PASSWORD`.
 - Create and push a version tag such as `v1.0.1`. The **Publish OmniHub Android Release** workflow builds a signed APK and attaches it to a GitHub Release.
 - Installed apps check the public latest-release endpoint and offer the release page when a newer version is available. Android still asks the user to confirm installation; the app cannot silently install APKs.
-- Keep using the exact same keystore for every future release. If the signing key changes, Android will reject an in-place update and users would need to uninstall first (which can erase local app data).
+- The first signed release may require uninstalling an older debug APK first because debug builds use a different signing key; uninstalling can erase local demo data. After installing the first signed release, keep using the exact same keystore for every future release. If the key changes, Android will reject in-place updates.
 
 The existing debug APK workflow remains available for preview/testing. Debug APKs are not the recommended distribution channel for upgrade installs because their signing identity may differ between CI runs.
