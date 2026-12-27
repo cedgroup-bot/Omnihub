@@ -36,6 +36,36 @@ jobs:
         run: npx cap add android
       - name: Run Android installer security guard
         run: python3 scripts/configure-native-updater.py
+      - name: Set actual debug APK version to recovery baseline
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          path = Path("android/app/build.gradle")
+          source = path.read_text()
+          match = re.search(r"defaultConfig\\s*\\{", source)
+          if not match:
+              raise SystemExit("Could not find Android defaultConfig block.")
+          opening = source.find("{", match.start())
+          depth = 0
+          closing = None
+          for index in range(opening, len(source)):
+              if source[index] == "{":
+                  depth += 1
+              elif source[index] == "}":
+                  depth -= 1
+                  if depth == 0:
+                      closing = index
+                      break
+          if closing is None:
+              raise SystemExit("Android defaultConfig block is unbalanced.")
+          block = source[opening + 1:closing]
+          block = re.sub(r"(?m)^\\s*versionCode\\s+[^\\n]+\\n?", "", block)
+          block = re.sub(r'(?m)^\\s*versionName\\s+[^\\n]+\\n?', "", block)
+          block = "\\n    versionCode 108\\n    versionName \\"1.0.8\\"\\n" + block
+          path.write_text(source[:opening + 1] + block + source[closing:])
+          print("Debug APK package version is now 1.0.8 (versionCode 108).")
+          PY
       - name: Test native updater verification boundary
         run: python3 scripts/test-native-updater-security.py
       - name: Generate OmniHub brand assets
