@@ -103,9 +103,9 @@ jobs:
           emulator-boot-timeout: 600
           pre-emulator-launch-script: bash "${{ github.workspace }}/scripts/instrument-android-emulator.sh"
           script: bash "${{ github.workspace }}/scripts/android-emulator-smoke-test.sh"
-      # -verbose and -show-kernel stream emulator/QEMU startup and guest-kernel
-      # diagnostics into the Actions step log from launch onward. The runner
-      # action owns the emulator process; its step result is not QEMU's exit code.
+      # -verbose and -show-kernel expose emulator/QEMU and guest-kernel diagnostics.
+      # The pre-launch wrapper also records the real emulator executable's exit code;
+      # the upstream action itself backgrounds the process and does not wait for it.
       - name: Preserve Android emulator host crash diagnostics
         if: always()
         shell: bash
