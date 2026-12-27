@@ -124,8 +124,8 @@ jobs:
       - name: Generate OmniHub brand assets
         run: npm run brand:assets
 
-      - name: Generate native Android launcher and splash resources
-        run: npx capacitor-assets generate --android
+      - name: Generate native Android launcher resources
+        run: npm run android:assets
 
       - name: Sync Android
         run: npx cap sync android
