@@ -19,12 +19,41 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 
 import java.io.File;
 import java.io.FileInputStream;
-import java.security.MessageDigest;
+import java.security.MessageDigest;\nimport java.security.Signature;\nimport java.util.Arrays;
 
 @CapacitorPlugin(name = "OmniHubUpdater")
 public class OmniHubUpdaterPlugin extends Plugin {
     private DownloadManager manager() {
         return (DownloadManager) getContext().getSystemService(Context.DOWNLOAD_SERVICE);
+    }
+
+
+    private String signingCertificateSha256(PackageInfo info) throws Exception {
+        Signature[] signatures;
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+            if (info.signingInfo == null) throw new Exception("APK signing information is missing.");
+            signatures = info.signingInfo.getApkContentsSigners();
+        } else {
+            //noinspection deprecation
+            signatures = info.signatures;
+        }
+        if (signatures == null || signatures.length != 1) {
+            throw new Exception("OmniHub APK must have exactly one signing certificate.");
+        }
+        byte[] digest = MessageDigest.getInstance("SHA-256").digest(signatures[0].toByteArray());
+        StringBuilder result = new StringBuilder();
+        for (byte b : digest) result.append(String.format("%02x", b));
+        return result.toString();
+    }
+
+    private String pausedReason(int reason) {
+        switch (reason) {
+            case DownloadManager.PAUSED_WAITING_TO_RETRY: return "Waiting to retry after a temporary network error";
+            case DownloadManager.PAUSED_WAITING_FOR_NETWORK: return "Waiting for an internet connection";
+            case DownloadManager.PAUSED_QUEUED_FOR_WIFI: return "Waiting for an allowed Wi-Fi connection";
+            case DownloadManager.PAUSED_UNKNOWN: return "Download temporarily paused by Android";
+            default: return "Download paused (reason " + reason + ")";
+        }
     }
 
     private File downloadedFile(long id) throws Exception {
@@ -80,17 +109,18 @@ public class OmniHubUpdaterPlugin extends Plugin {
             long total = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES));
             String state = status == DownloadManager.STATUS_SUCCESSFUL ? "successful" :
                 status == DownloadManager.STATUS_FAILED ? "failed" :
-                status == DownloadManager.STATUS_PAUSED ? "paused" : "running";
-            String reason = "";
-            if (status == DownloadManager.STATUS_FAILED || status == DownloadManager.STATUS_PAUSED) {
-                int code = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON));
-                reason = "DownloadManager status " + code;
-            }
+                status == DownloadManager.STATUS_PAUSED ? "paused" :
+                status == DownloadManager.STATUS_RUNNING ? "running" :
+                status == DownloadManager.STATUS_PENDING ? "pending" : "unknown";
+            int reasonCode = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON));
+            String reason = status == DownloadManager.STATUS_PAUSED ? pausedReason(reasonCode) :
+                status == DownloadManager.STATUS_FAILED ? "Download failed (reason " + reasonCode + ")" : "";
             com.getcapacitor.JSObject result = new com.getcapacitor.JSObject();
             result.put("status", state);
             result.put("downloadedBytes", downloaded);
             result.put("totalBytes", total);
             result.put("reason", reason);
+            result.put("reasonCode", reasonCode);
             call.resolve(result);
         } catch (Exception e) { call.reject("Could not read download status.", e); }
     }
@@ -116,9 +146,30 @@ public class OmniHubUpdaterPlugin extends Plugin {
             PackageInfo info = pm.getPackageArchiveInfo(apk.getAbsolutePath(), PackageManager.GET_SIGNING_CERTIFICATES);
             if (info == null || !expectedPackage.equals(info.packageName)) throw new Exception("APK package identity verification failed.");
             if (expectedVersion.isEmpty() || !expectedVersion.equals(info.versionName)) throw new Exception("APK version verification failed.");
+
+            // Android will reject a different signing key at install time. Detect it
+            // before opening the installer so users get a precise, safe error.
+            PackageInfo installed = pm.getPackageInfo(expectedPackage,
+                android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P
+                    ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES);
+            String downloadedCert = signingCertificateSha256(info);
+            String installedCert = signingCertificateSha256(installed);
+            if (!MessageDigest.isEqual(downloadedCert.getBytes(java.nio.charset.StandardCharsets.US_ASCII),
+                    installedCert.getBytes(java.nio.charset.StandardCharsets.US_ASCII))) {
+                throw new Exception("APK signing certificate does not match the installed OmniHub app. Installation was blocked to protect your existing app.");
+            }
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                if (info.getLongVersionCode() <= installed.getLongVersionCode()) {
+                    throw new Exception("This update is not newer than the installed OmniHub version.");
+                }
+            } else if (info.versionCode <= installed.versionCode) {
+                throw new Exception("This update is not newer than the installed OmniHub version.");
+            }
+
             com.getcapacitor.JSObject result = new com.getcapacitor.JSObject();
             result.put("verified", true); result.put("sha256", hash.toString());
             result.put("packageName", info.packageName); result.put("versionName", info.versionName);
+            result.put("signingCertificateSha256", downloadedCert);
             call.resolve(result);
         } catch (Exception e) { call.reject("OmniHub update verification failed: " + e.getMessage(), e); }
     }
