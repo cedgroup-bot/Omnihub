@@ -273,6 +273,13 @@ public class OmniHubUpdaterPlugin extends Plugin {
                     return;
                 }
                 if (!("failed".equals(existingStatus) || "missing".equals(existingStatus))) {
+                    boolean sameRelease = version.equals(existing.optString("version", "")) &&
+                        url.equals(existing.optString("url", "")) &&
+                        sha256.equalsIgnoreCase(existing.optString("sha256", ""));
+                    if (!sameRelease) {
+                        call.reject("A different OmniHub update is already active. Resume or explicitly cancel that update first.");
+                        return;
+                    }
                     com.getcapacitor.JSObject reused = new com.getcapacitor.JSObject();
                     reused.put("downloadId", existingId);
                     reused.put("reused", true);
