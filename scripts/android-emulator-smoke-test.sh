@@ -11,6 +11,8 @@ LIVE_LOG_FILE="$DIAG_DIR/live-logcat.txt"
 mkdir -p "$DIAG_DIR"
 LOGCAT_PID=""
 TAP_PID=""
+HOST_MONITOR_PID=""
+HOST_MONITOR_LOG="$DIAG_DIR/emulator-host-timeline.txt"
 TAP_LOG_FILE="$DIAG_DIR/updater-tap.txt"
 UI_HIERARCHY="$DIAG_DIR/updater-ui-hierarchy.xml"
 CURRENT_STAGE="initialization"
@@ -64,6 +66,11 @@ collect_failure_diagnostics() {
     kill "$TAP_PID" 2>/dev/null || true
     wait "$TAP_PID" 2>/dev/null || true
   fi
+  if [[ -n "$HOST_MONITOR_PID" ]]; then
+    kill "$HOST_MONITOR_PID" 2>/dev/null || true
+    wait "$HOST_MONITOR_PID" 2>/dev/null || true
+    HOST_MONITOR_PID=""
+  fi
   if [[ -n "$LOGCAT_PID" ]]; then
     kill "$LOGCAT_PID" 2>/dev/null || true
     wait "$LOGCAT_PID" 2>/dev/null || true
@@ -113,6 +120,34 @@ if [[ "$PACKAGE_READY" -ne 1 ]]; then
   timeout 10s adb logcat -d -t 3000 | tail -n 250 || true
   exit 1
 fi
+
+# Continuously capture host-side emulator lifecycle evidence while the
+# updater test runs. This observes PID/state transitions but deliberately does
+# not claim a wait(2) exit code: the action, not this script, owns the emulator.
+(
+  while :; do
+    {
+      echo "timestamp=$(date -Is)"
+      echo "=== emulator process table ==="
+      ps -eo pid,ppid,stat,rss,etime,args | grep -E '[e]mulator|[q]emu-system|[q]emu' || true
+      echo "=== matching process /proc state ==="
+      for pid in $(pgrep -f '[e]mulator|[q]emu-system' 2>/dev/null || true); do
+        [[ -r "/proc/$pid/stat" ]] || continue
+        printf 'pid=%s stat=' "$pid"
+        cat "/proc/$pid/stat" 2>/dev/null || true
+        printf 'cmdline='
+        tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null || true
+        echo
+      done
+      echo "=== adb transport ==="
+      timeout 3s adb get-state 2>&1 || true
+      echo "=== kernel emulator/OOM messages ==="
+      (sudo dmesg -T 2>/dev/null || dmesg -T 2>/dev/null || true) | grep -iE 'out of memory|oom-kill|killed process|memory cgroup|qemu|emulator|kvm' | tail -n 30 || true
+    } >> "$HOST_MONITOR_LOG" 2>&1
+    sleep 3
+  done
+) &
+HOST_MONITOR_PID=$!
 
 # Continuously capture Android logs so a disappearing emulator leaves evidence.
 adb logcat -c || true
@@ -402,6 +437,33 @@ if [[ ! "$tap_x" =~ ^[0-9]+$ || ! "$tap_y" =~ ^[0-9]+$ ]]; then
   exit 1
 fi
 
+# Capture transport and host-process evidence on both sides of the real updater tap.
+# The runner owns the emulator lifecycle; this smoke script cannot wait(2) on it.
+# The pre-launch executable wrapper records the real emulator exit status separately.
+capture_tap_boundary() {
+  local label="$1"
+  local output="$DIAG_DIR/adb-$label.txt"
+  {
+    echo "timestamp=$(date -Is)"
+    echo "boundary=$label"
+    echo "=== adb get-state ==="
+    timeout 5s adb get-state 2>&1 || true
+    echo "=== adb devices -l ==="
+    timeout 5s adb devices -l 2>&1 || true
+    echo "=== emulator process snapshot ==="
+    ps -eo pid,ppid,stat,rss,etime,args | grep -E '[e]mulator|[q]emu-system|[q]emu' || true
+    echo "=== emulator process identity ==="
+    for pid in $(pgrep -f '[e]mulator.*-avd|[q]emu-system.*-avd' 2>/dev/null || true); do
+      [[ -r "/proc/$pid/stat" ]] || continue
+      printf 'pid=%s ' "$pid"
+      tr '\n' ' ' < "/proc/$pid/cmdline" 2>/dev/null || true
+      echo
+      cat "/proc/$pid/status" 2>/dev/null | grep -E '^(Name|State|PPid|Threads|VmRSS):' || true
+    done
+    echo "emulator_exit_status=not_observable_from_smoke_script; see $DIAG_DIR/emulator-process-exit-status.txt for the instrumented executable wait status"
+  } > "$output" 2>&1
+}
+capture_tap_boundary "before-updater-tap"
 timeout 10s adb exec-out screencap -p > "$DIAG_DIR/updater-dialog-before-tap.png" 2>/dev/null || true
 echo "Located actual Download & install accessibility node; tapping its bounds center at $tap_x,$tap_y."
 CURRENT_STAGE="dispatch_download_install_button"
@@ -409,6 +471,7 @@ CURRENT_STAGE="dispatch_download_install_button"
 timeout --signal=TERM --kill-after=2s 20s adb shell input tap "$tap_x" "$tap_y" > "$TAP_LOG_FILE" 2>&1 &
 TAP_PID=$!
 echo "Updater tap dispatched through detached ADB client (host PID $TAP_PID)."
+capture_tap_boundary "after-updater-tap"
 
 CURRENT_STAGE="wait_for_download_verification_and_installer"
 echo "Waiting for the v$UPDATE_VERSION APK download, digest match, and Android installer handoff..."

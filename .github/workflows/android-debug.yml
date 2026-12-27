@@ -42,6 +42,8 @@ jobs:
         run: npm run android:assets
       - name: Sync Android
         run: npx cap sync android
+      - name: Configure Maven Central mirror
+        run: python3 scripts/configure-gradle-maven-mirror.py
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
@@ -99,9 +101,13 @@ jobs:
           arch: x86_64
           profile: pixel_2
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 3072 -cores 2
+          emulator-options: -verbose -show-kernel -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 3072 -cores 2
           emulator-boot-timeout: 600
+          pre-emulator-launch-script: bash "${{ github.workspace }}/scripts/instrument-android-emulator.sh"
           script: bash "${{ github.workspace }}/scripts/android-emulator-smoke-test.sh"
+      # -verbose and -show-kernel expose emulator/QEMU and guest-kernel diagnostics.
+      # The pre-launch wrapper also records the real emulator executable's exit code;
+      # the upstream action itself backgrounds the process and does not wait for it.
       - name: Preserve Android emulator host crash diagnostics
         if: always()
         shell: bash
@@ -128,6 +134,15 @@ jobs:
             echo "=== kernel OOM / emulator evidence ==="
             (sudo dmesg -T 2>/dev/null || dmesg -T 2>/dev/null || true) | grep -iE 'out of memory|oom-kill|killed process|memory cgroup|qemu|emulator' | tail -n 100 || true
           } > "$DIAG/host-runner-state.txt" 2>&1
+          if [[ -f "$DIAG/emulator-process-exit-status.txt" ]]; then
+            echo "=== real emulator process exit status ==="
+            cat "$DIAG/emulator-process-exit-status.txt"
+          else
+            echo "Real emulator exit status file was not produced; emulator may still have been running when the runner terminated."
+          fi
+          for emulator_log in "$DIAG/emulator-process.log" "$DIAG/emulator-instrumentation.txt"; do
+            [[ -f "$emulator_log" ]] && tail -n 300 "$emulator_log" || true
+          done
           shopt -s nullglob
           for crash_db in /tmp/android-runner/emu-crash-*; do
             cp -a "$crash_db" "$DIAG/" 2>/dev/null || true

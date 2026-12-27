@@ -77,9 +77,13 @@ require("catch(retryError)" in js and
         "Installation could not be opened" in js and
         "Check the install permission and try the update again." in js,
         "permission-retry installer failures show a recoverable retry action")
-require("Waiting for Android install permission…" in js and
-        "S.updateProgress=null;notify('Android installation confirmation opened.')" in js,
-        "update lock remains active while Android install permission is pending")
+require(re.search(
+            r"Waiting for Android install permission…[\s\S]*?"
+            r"if\(next\?\.needsPermission\)[\s\S]*?"
+            r"else\s*\{\s*S\.updateProgress=null;\s*"
+            r"notify\('Android installation confirmation opened\.'\)",
+            js) is not None,
+        "update lock remains active until Android no longer reports install permission pending")
 require("Android still reports that install permission is disabled." in js and
         "openModal('Allow OmniHub to install updates'" in js and
         "continueInstall,'Continue'" in js,
