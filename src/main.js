@@ -41,8 +41,17 @@ async function installLatestUpdate(release){
   S.updateProgress={status:'Verifying APK checksum, package and version…',percent:100,downloadedBytes:finalStatus.downloadedBytes,totalBytes:finalStatus.totalBytes,indeterminate:false};render();
   await OmniHubUpdater.verifyDownload({downloadId,expectedSha256:asset.digest,expectedPackageName:'com.omnihub.social',expectedVersion:version});
   S.updateProgress={status:'Verified. Opening Android installation confirmation…',percent:100,downloadedBytes:finalStatus.downloadedBytes,totalBytes:finalStatus.totalBytes,indeterminate:false};render();
-  await OmniHubUpdater.installApk({downloadId});
-  S.updateProgress=null;notify('APK verified. Complete the update in Android’s installer.');
+  const installResult=await OmniHubUpdater.installApk({downloadId});
+  S.updateProgress=null;
+  if(installResult?.needsPermission){
+   openModal('Allow OmniHub to install updates','<p class="sub">Android opened the system setting for OmniHub. Enable “Allow from this source”, return to OmniHub, then tap Continue. Android will still ask you to confirm each update.</p>',async()=>{
+    const next=await OmniHubUpdater.installApk({downloadId});
+    if(next?.needsPermission)notify('Enable “Allow from this source” to continue.');
+    else notify('Android installation confirmation opened.');
+   },'Continue');
+   return;
+  }
+  notify('APK verified. Complete the update in Android’s installer.');
  }catch(error){
   S.updateProgress=null;
   openModal('Update could not be completed','<p class="sub">'+esc(error?.message||'An unexpected update error occurred.')+'</p><p class="update-hint">Your current OmniHub installation has not been replaced. You can retry the in-app download.</p>',()=>installLatestUpdate(release),'Retry');
