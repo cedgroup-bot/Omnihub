@@ -190,7 +190,23 @@ jobs:
           OMNIHUB_STORE_PASSWORD: ${{ secrets.OMNIHUB_STORE_PASSWORD }}
           OMNIHUB_KEY_ALIAS: ${{ secrets.OMNIHUB_KEY_ALIAS }}
           OMNIHUB_KEY_PASSWORD: ${{ secrets.OMNIHUB_KEY_PASSWORD }}
-        run: ./gradlew assembleRelease
+        # Maven Central can temporarily return HTTP 429 under parallel CI dependency downloads.
+        # Limit Gradle concurrency and retry with exponential backoff; successful downloads stay cached.
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4; do
+            echo "Release build attempt $attempt/4"
+            if ./gradlew --no-daemon --max-workers=2 assembleRelease; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 4 ]; then
+              delay=$((15 * (2 ** (attempt - 1))))
+              echo "::warning::Gradle build failed; retrying in ${delay}s to recover from transient repository throttling."
+              sleep "$delay"
+            fi
+          done
+          echo "::error::Release build failed after four attempts. Review the Gradle dependency-resolution error above."
+          exit 1
 
       - name: Audit APK permissions
         shell: bash
