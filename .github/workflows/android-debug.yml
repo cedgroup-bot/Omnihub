@@ -33,6 +33,8 @@ jobs:
         run: npx cap add android
       - name: Run Android installer security guard
         run: python3 scripts/configure-native-updater.py
+      - name: Test native updater verification boundary
+        run: python3 scripts/test-native-updater-security.py
       - name: Generate OmniHub brand assets
         run: npm run brand:assets
       - name: Generate native Android launcher resources
