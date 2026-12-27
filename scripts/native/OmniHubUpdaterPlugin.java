@@ -9,7 +9,6 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.os.Environment;
 import android.provider.Settings;
-import android.webkit.MimeTypeMap;
 
 import androidx.core.content.FileProvider;
 
@@ -128,13 +127,26 @@ public class OmniHubUpdaterPlugin extends Plugin {
     public void installApk(PluginCall call) {
         long id = call.getLong("downloadId", -1L);
         try {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O &&
+                !getContext().getPackageManager().canRequestPackageInstalls()) {
+                Intent settings = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:" + getContext().getPackageName()));
+                settings.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                getContext().startActivity(settings);
+                com.getcapacitor.JSObject result = new com.getcapacitor.JSObject();
+                result.put("needsPermission", true);
+                call.resolve(result);
+                return;
+            }
             File apk = downloadedFile(id);
             Uri contentUri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", apk);
             Intent intent = new Intent(Intent.ACTION_VIEW);
             intent.setDataAndType(contentUri, "application/vnd.android.package-archive");
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
             getContext().startActivity(intent);
-            call.resolve();
+            com.getcapacitor.JSObject result = new com.getcapacitor.JSObject();
+            result.put("needsPermission", false);
+            call.resolve(result);
         } catch (Exception e) {
             call.reject("Could not open Android's installer. Check permission to install unknown apps for OmniHub.", e);
         }
