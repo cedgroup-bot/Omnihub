@@ -1,42 +1,25 @@
 import './style.css';
 import { Browser } from '@capacitor/browser';
-import { App } from '@capacitor/app';
-import { Capacitor, registerPlugin } from '@capacitor/core';
-const OmniHubUpdater = registerPlugin('OmniHubUpdater');
+import { Capacitor } from '@capacitor/core';
 const people=[{id:'you',name:'You',handle:'@you',avatar:'https://i.pravatar.cc/100?img=5',bio:'Making connections on OmniHub ✨'},{id:'maya',name:'Maya Santos',handle:'@mayas',avatar:'https://i.pravatar.cc/100?img=47',bio:'Collecting moments, not things ✨',verified:true},{id:'leo',name:'Leo Cruz',handle:'@leocruz',avatar:'https://i.pravatar.cc/100?img=12',bio:'Design • travel • good coffee'},{id:'nina',name:'Nina Reyes',handle:'@ninareyes',avatar:'https://i.pravatar.cc/100?img=44',bio:'A little bit of everything 🌿'},{id:'kai',name:'Kai Morgan',handle:'@kaim',avatar:'https://i.pravatar.cc/100?img=11',bio:'Creator and storyteller'}];
 const seedPosts=[{id:1,user:'maya',text:'Golden hour, slow mornings, and a little reminder to enjoy the view. 🌅',img:'https://images.unsplash.com/photo-1470252649378-9c29740c9fa8?w=1000&q=85',likes:248,time:'12 min ago'},{id:2,user:'leo',text:'A few frames from the weekend. Where should we go next?',img:'https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?w=1000&q=85',likes:132,time:'1 hr ago'},{id:3,user:'nina',text:'Small details make the biggest difference. ☁️',img:'https://images.unsplash.com/photo-1490750967868-88aa4486c946?w=1000&q=85',likes:89,time:'3 hrs ago'}];
 const seedChats=[{id:'maya',type:'dm',name:'Maya Santos',user:'maya',last:'That sounds amazing ✨',time:'now',unread:2},{id:'leo',type:'dm',name:'Leo Cruz',user:'leo',last:'Sent you a photo',time:'12m'},{id:'friends',type:'group',name:'Weekend Crew',last:'Nina: See you there!',time:'1h',members:8,icon:'✦'},{id:'announcements',type:'channel',name:'OmniHub Updates',last:'Welcome to the community!',time:'2h',members:1280,icon:'◈'},{id:'design',type:'group',name:'Design Society',last:'Kai: New inspiration drop',time:'4h',members:246,icon:'✧'}];
 const read=(k,d)=>{try{return JSON.parse(localStorage.getItem('oh_'+k))??d}catch{return d}},save=(k,v)=>localStorage.setItem('oh_'+k,JSON.stringify(v));
 let S={tab:'feed',posts:read('posts',seedPosts),chats:read('chats',seedChats),messages:read('messages',{}),likes:read('likes',[]),reposts:read('reposts',[]),follows:read('follows',[]),activeChat:null,profile:null,profileTab:'posts',profiles:read('profiles',{}),editAvatar:'',editBanner:'',stories:read('stories',[]).filter(x=>Date.now()-x.created<86400000),comments:read('comments',{}),storyImage:'',viewStory:null,modal:null,toast:'',filter:'all',chatSearch:'',searchQuery:''};
-const APP_VERSION=import.meta.env.VITE_APP_VERSION||'1.0.4';
+const APP_VERSION=import.meta.env.VITE_APP_VERSION||'1.0.6';
 const UPDATE_API='https://api.github.com/repos/cedgroup-bot/Omnihub/releases/latest';
 let latestRelease=null,updateCheckError='';
 const compareVersions=(a,b)=>{const x=String(a).replace(/^v/i,'').split('.').map(Number),y=String(b).replace(/^v/i,'').split('.').map(Number);for(let i=0;i<3;i++){if((x[i]||0)>(y[i]||0))return 1;if((x[i]||0)<(y[i]||0))return -1}return 0};
 async function openRelease(url){try{if(Capacitor.isNativePlatform())await Browser.open({url});else window.open(url,'_blank','noopener,noreferrer')}catch{notify('Could not open the download page. Please try again.')}}
-let updateProgressListener=null,updatePermissionPending=false;
-if(Capacitor.isNativePlatform()) App.addListener('appStateChange',async({isActive})=>{if(!isActive||!updatePermissionPending)return;updatePermissionPending=false;try{const result=await OmniHubUpdater.installDownloadedUpdate();if(result?.needsPermission){updatePermissionPending=true;notify('Allow OmniHub to install unknown apps in Android settings.')}else{S.updateProgress={percent:100,status:'Download complete · approve installation in Android',indeterminate:true};render()}}catch(error){S.updateProgress=null;render();notify(error?.message||'Could not continue the update installation.')}});
 async function installLatestUpdate(release){
- const asset=(release.assets||[]).find(x=>String(x.name||'').toLowerCase().endsWith('.apk'));
- if(!asset){notify('The latest release does not include an APK.');return}
- if(!Capacitor.isNativePlatform()){await openRelease(asset.browser_download_url);return}
- S.updateProgress={percent:0,status:'Preparing secure download',indeterminate:true};render();
- try{
-  if(typeof OmniHubUpdater.addListener==='function'){
-   updateProgressListener=await OmniHubUpdater.addListener('downloadProgress',event=>{
-    S.updateProgress={percent:Math.max(0,Math.min(100,Number(event.percent)||0)),status:event.status||'Downloading update',indeterminate:!!event.indeterminate,downloadedBytes:Number(event.downloadedBytes)||0,totalBytes:Number(event.totalBytes)||0};
-    render();
-   });
-  }
-  const result=await OmniHubUpdater.downloadAndInstall({url:asset.browser_download_url,fileName:asset.name});
-  if(updateProgressListener){await updateProgressListener.remove();updateProgressListener=null}
-  if(result?.needsPermission){updatePermissionPending=true;S.updateProgress=null;render();notify('Allow OmniHub to install unknown apps. OmniHub will continue when you return.')}
-  else{S.updateProgress={percent:100,status:'Download complete · approve installation in Android',indeterminate:true};render();setTimeout(()=>{S.updateProgress=null;render()},9000)}
- }catch(error){
-  if(updateProgressListener){try{await updateProgressListener.remove()}catch{}updateProgressListener=null}
-  S.updateProgress=null;render();notify(error?.message||'Could not download the update. Please try again.');
+ const pageUrl=release.html_url;
+ if(!pageUrl||!pageUrl.startsWith('https://github.com/cedgroup-bot/Omnihub/releases/')){
+  notify('The official OmniHub release page is unavailable. Please try again later.');
+  return;
  }
+ openModal('Continue to official update','<p class="sub">OmniHub will open its official GitHub release page. Download the APK there, then tap the downloaded file. Android will verify the package and ask you to confirm installation.</p><p class="update-hint">Your existing app data stays in place when Android accepts an update signed with the same official key. OmniHub does not install APKs itself.</p>',()=>openRelease(pageUrl),'Open release page');
 }
-async function checkForUpdates(showResult=false){try{const response=await fetch(UPDATE_API,{headers:{Accept:'application/vnd.github+json'},cache:'no-store'});if(!response.ok)throw new Error(response.status===404?'No public release has been published yet.':'Could not reach the update server.');const release=await response.json();latestRelease=release;updateCheckError='';const version=String(release.tag_name||'').replace(/^v/i,'');if(!version)throw new Error('The latest release has no version tag.');const newer=compareVersions(version,APP_VERSION)>0;if(newer||showResult){const notes=esc((release.body||'No release notes provided.').slice(0,1800)).replace(/\n/g,'<br>');openModal(newer?'A new OmniHub update is ready':'You are up to date',newer?'<div class="update-version"><span>INSTALLED</span><b>v'+esc(APP_VERSION)+'</b><i>→</i><span>LATEST</span><b>v'+esc(version)+'</b></div><p class="sub">'+notes+'</p><p class="update-hint">OmniHub will download the official APK and open Android’s installer. Your existing app and local data stay in place when Android accepts the signed update.</p>':'<p class="sub">You are using OmniHub v'+esc(APP_VERSION)+'. The latest published version is v'+esc(version)+'.</p>',newer?()=>installLatestUpdate(release):()=>{},newer?'Install update':'Close')}}catch(error){updateCheckError=error.message;if(showResult)openModal('Update check', '<p class="sub">'+esc(updateCheckError)+'</p><p class="update-hint">You can try again later. Your current app will continue working.</p>',()=>{},'Close')}}
+async function checkForUpdates(showResult=false){try{const response=await fetch(UPDATE_API,{headers:{Accept:'application/vnd.github+json'},cache:'no-store'});if(!response.ok)throw new Error(response.status===404?'No public release has been published yet.':'Could not reach the update server.');const release=await response.json();latestRelease=release;updateCheckError='';const version=String(release.tag_name||'').replace(/^v/i,'');if(!version)throw new Error('The latest release has no version tag.');const newer=compareVersions(version,APP_VERSION)>0;if(newer||showResult){const notes=esc((release.body||'No release notes provided.').slice(0,1800)).replace(/\n/g,'<br>');openModal(newer?'A new OmniHub update is ready':'You are up to date',newer?'<div class="update-version"><span>INSTALLED</span><b>v'+esc(APP_VERSION)+'</b><i>→</i><span>LATEST</span><b>v'+esc(version)+'</b></div><p class="sub">'+notes+'</p><p class="update-hint">Open the official OmniHub release page to download the APK. Android handles installation and verifies the existing signing identity.</p>':'<p class="sub">You are using OmniHub v'+esc(APP_VERSION)+'. The latest published version is v'+esc(version)+'.</p>',newer?()=>installLatestUpdate(release):()=>{},newer?'Install update':'Close')}}catch(error){updateCheckError=error.message;if(showResult)openModal('Update check', '<p class="sub">'+esc(updateCheckError)+'</p><p class="update-hint">You can try again later. Your current app will continue working.</p>',()=>{},'Close')}}
 const $=s=>document.querySelector(s),p=id=>({...((people.find(x=>x.id===id)||people[0])),...(S.profiles[id]||{})}),esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function persist(){['posts','chats','messages','likes','reposts','follows','profiles','stories','comments'].forEach(k=>save(k,S[k]))}
 function notify(t){S.toast=t;render();setTimeout(()=>{S.toast='';render()},2200)}
