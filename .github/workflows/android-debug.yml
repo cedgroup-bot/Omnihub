@@ -99,9 +99,12 @@ jobs:
           arch: x86_64
           profile: pixel_2
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 3072 -cores 2
+          emulator-options: -verbose -show-kernel -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 3072 -cores 2
           emulator-boot-timeout: 600
           script: bash "${{ github.workspace }}/scripts/android-emulator-smoke-test.sh"
+      # -verbose and -show-kernel stream emulator/QEMU startup and guest-kernel
+      # diagnostics into the Actions step log from launch onward. The runner
+      # action owns the emulator process; its step result is not QEMU's exit code.
       - name: Preserve Android emulator host crash diagnostics
         if: always()
         shell: bash
