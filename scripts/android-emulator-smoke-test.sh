@@ -10,6 +10,8 @@ LOG_FILE="$DIAG_DIR/launch-logcat.txt"
 LIVE_LOG_FILE="$DIAG_DIR/live-logcat.txt"
 mkdir -p "$DIAG_DIR"
 LOGCAT_PID=""
+TAP_PID=""
+TAP_LOG_FILE="$DIAG_DIR/updater-tap.txt"
 
 collect_failure_diagnostics() {
   status=$?
@@ -37,6 +39,10 @@ collect_failure_diagnostics() {
     cat "$DIAG_DIR/host-state.txt" 2>/dev/null || true
     tail -n 180 "$LIVE_LOG_FILE" 2>/dev/null || true
     echo "::endgroup::"
+  fi
+  if [[ -n "$TAP_PID" ]]; then
+    kill "$TAP_PID" 2>/dev/null || true
+    wait "$TAP_PID" 2>/dev/null || true
   fi
   if [[ -n "$LOGCAT_PID" ]]; then
     kill "$LOGCAT_PID" 2>/dev/null || true
@@ -222,19 +228,15 @@ screen_h=1920
 tap_x=$((screen_w * 80 / 100))
 tap_y=$((screen_h * 70 / 100))
 echo "Dispatching signed updater primary action at $tap_x,$tap_y using pixel_2 1080x1920 profile..."
-# Android's input CLI waits synchronously for the target UI thread to finish
-# processing the injected event. A busy WebView can leave that shell command
-# blocked even though the event was accepted. Dispatch it detached from the
-# ADB shell transport; the installer-handoff assertion below remains the
-# authoritative check that the real tap actually triggered the update flow.
-if ! timeout --kill-after=2s 8s adb shell "nohup input tap $tap_x $tap_y >/dev/null 2>&1 </dev/null &"; then
-  echo "::error::ADB could not dispatch the updater tap within 8 seconds."
-  echo "Collecting bounded device state before failing."
-  timeout 5s adb get-state || true
-  timeout 5s adb shell pidof "$PACKAGE" || true
-  exit 1
-fi
-echo "Updater tap dispatched; waiting for the real Android installer handoff..."
+# Android's input tap waits for the target UI thread to finish processing the
+# event. On a busy Capacitor WebView, the event can be injected while the
+# synchronous ADB shell remains blocked. Detach the ADB client on the runner,
+# not a background process inside Android's shell, and let the installer
+# handoff below prove that the real UI action was accepted.
+: > "$TAP_LOG_FILE"
+timeout --signal=TERM --kill-after=2s 20s adb shell input tap "$tap_x" "$tap_y" >"$TAP_LOG_FILE" 2>&1 &
+TAP_PID=$!
+echo "Updater tap sent through detached ADB client (host PID $TAP_PID); verifying real installer handoff independently..."
 
 echo "Waiting for Android's real package installer handoff..."
 INSTALLER_READY=0
@@ -249,6 +251,10 @@ for attempt in $(seq 1 120); do
     INSTALLER_READY=1
     echo "Android package installer opened after updater download and verification (attempt $attempt)."
     printf '%s\n' "$RESUMED"
+    # The foreground installer is the proof; synchronous ADB completion is not.
+    kill "$TAP_PID" 2>/dev/null || true
+    wait "$TAP_PID" 2>/dev/null || true
+    TAP_PID=""
     break
   fi
   if (( attempt % 10 == 0 )); then
@@ -260,6 +266,8 @@ done
 
 if [[ "$INSTALLER_READY" -ne 1 ]]; then
   echo "::error::Updater did not hand off to Android's package installer."
+  echo "Detached ADB tap output:"
+  cat "$TAP_LOG_FILE" 2>/dev/null || true
   timeout 10s adb logcat -d -t 6000 | grep -iE -A 30 -B 8 "$PACKAGE|DownloadManager|PackageInstaller|FATAL EXCEPTION|AndroidRuntime" | tail -n 350 || true
   adb shell dumpsys activity activities | tail -n 200 || true
   exit 1
