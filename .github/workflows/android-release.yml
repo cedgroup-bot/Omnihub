@@ -112,7 +112,7 @@ jobs:
       - name: Add Android platform
         run: npx cap add android
 
-      - name: Configure native in-app APK updater
+      - name: Run Android installer security guard
         run: python3 scripts/configure-native-updater.py
 
       - name: Generate OmniHub brand assets
@@ -185,6 +185,25 @@ jobs:
           OMNIHUB_KEY_PASSWORD: ${{ secrets.OMNIHUB_KEY_PASSWORD }}
         run: ./gradlew assembleRelease
 
+      - name: Audit APK permissions
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="android/app/build/outputs/apk/release/app-release.apk"
+          BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n1)"
+          PERMISSIONS="$("$BUILD_TOOLS/aapt" dump permissions "$APK")"
+          printf '%s\\n' "$PERMISSIONS"
+          for forbidden in \\
+            android.permission.REQUEST_INSTALL_PACKAGES \\
+            android.permission.READ_SMS \\
+            android.permission.RECEIVE_SMS \\
+            android.permission.SYSTEM_ALERT_WINDOW; do
+            if printf '%s\\n' "$PERMISSIONS" | grep -Fq "$forbidden"; then
+              echo "::error::Forbidden or unnecessary permission found: $forbidden"
+              exit 1
+            fi
+          done
+          echo "APK permission audit passed."
       - name: Rename APK
         run: cp android/app/build/outputs/apk/release/app-release.apk "OmniHub-v${{ steps.version.outputs.version }}.apk"
 
