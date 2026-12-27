@@ -134,6 +134,21 @@ public class OmniHubUpdaterPlugin extends Plugin {
         } catch (Exception e) { call.reject("Could not read download status.", e); }
     }
 
+    @PluginMethod
+    public void cancelDownload(PluginCall call) {
+        long id = call.getLong("downloadId", -1L);
+        if (id < 0) { call.reject("Invalid download ID."); return; }
+        try {
+            int removed = manager().remove(id);
+            if (removed == 0) { call.reject("Download not found or already removed."); return; }
+            com.getcapacitor.JSObject result = new com.getcapacitor.JSObject();
+            result.put("removed", true);
+            call.resolve(result);
+        } catch (Exception e) {
+            call.reject("Could not cancel and remove the update download.", e);
+        }
+    }
+
     // One native verification path is shared by the explicit verify call and the
     // installer entry point. Never trust a JavaScript-only "verified" flag.
     private com.getcapacitor.JSObject verifyApk(long id, String rawHash,
