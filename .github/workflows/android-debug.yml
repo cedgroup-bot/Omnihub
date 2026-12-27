@@ -19,6 +19,8 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm install
+      - name: Apply compatible security updates
+        run: npm audit fix
       - name: Audit dependency vulnerabilities
         run: npm audit --audit-level=high
       - name: Build web app
@@ -29,8 +31,8 @@ jobs:
         run: python3 scripts/configure-native-updater.py
       - name: Generate OmniHub brand assets
         run: npm run brand:assets
-      - name: Generate native Android launcher and splash resources
-        run: npx capacitor-assets generate --android
+      - name: Generate native Android launcher resources
+        run: npm run android:assets
       - name: Sync Android
         run: npx cap sync android
       - name: Setup Java
