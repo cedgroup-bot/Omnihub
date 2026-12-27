@@ -76,6 +76,10 @@ require("catch(retryError)" in js and
 require("Waiting for Android install permission…" in js and
         "S.updateProgress=null;notify('Android installation confirmation opened.')" in js,
         "update lock remains active while Android install permission is pending")
+require("Android still reports that install permission is disabled." in js and
+        "openModal('Allow OmniHub to install updates'" in js and
+        "continueInstall,'Continue'" in js,
+        "permission retry keeps the Continue prompt available until Android grants install permission")
 permission_retry = js[js.find("if(installResult?.needsPermission)"):js.find("notify('APK verified. Complete the update in Android’s installer.')")]
 require("OmniHubUpdater.cancelDownload({downloadId})" in permission_retry and
         "catch(cleanupError)" in permission_retry,
