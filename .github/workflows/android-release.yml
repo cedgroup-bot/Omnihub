@@ -13,6 +13,8 @@ on:
 
 permissions:
   contents: write
+  id-token: write
+  attestations: write
 
 jobs:
   release:
@@ -293,10 +295,19 @@ jobs:
             adb shell dumpsys package com.omnihub.social | grep -E 'versionName=|versionCode='
             echo "Existing-install upgrade and launch test passed."
 
+      - name: Attest release APK provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            OmniHub-v${{ steps.version.outputs.version }}.apk
+            OmniHub-v${{ steps.version.outputs.version }}.apk.sha256
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.version.outputs.version }}
           name: OmniHub v${{ steps.version.outputs.version }}
           generate_release_notes: true
-          files: OmniHub-v${{ steps.version.outputs.version }}.apk
+          files: |
+            OmniHub-v${{ steps.version.outputs.version }}.apk
+            OmniHub-v${{ steps.version.outputs.version }}.apk.sha256
