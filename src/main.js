@@ -25,7 +25,7 @@ async function installLatestUpdate(release){
  }
  try{
   S.updateProgress={status:'Starting secure download…',percent:0,indeterminate:true};render();
-  const started=await OmniHubUpdater.startDownload({url,fileName:'OmniHub-update-v'+version+'.apk'});
+  const started=await OmniHubUpdater.startDownload({url,fileName:'OmniHub-update-v'+version+'-'+Date.now()+'.apk'});
   const downloadId=started.downloadId;
   if(!downloadId)throw new Error('Android did not return a download ID.');
   let finalStatus=null,deadline=Date.now()+15*60*1000;
