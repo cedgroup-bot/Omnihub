@@ -56,8 +56,17 @@ jobs:
           disable-animations: true
           script: |
             set -euo pipefail
-            APK="$GITHUB_WORKSPACE/android/app/build/outputs/apk/debug/app-debug.apk"
-            test -s "$APK"
+            WORKSPACE="${GITHUB_WORKSPACE:-$PWD}"
+            echo "Workspace: $WORKSPACE"
+            echo "APK output directory:"
+            ls -la "$WORKSPACE/android/app/build/outputs/apk" || true
+            APK="$(find "$WORKSPACE/android" -type f -path '*/outputs/apk/*/*.apk' -print -quit)"
+            if [ -z "$APK" ] || [ ! -s "$APK" ]; then
+              echo "::error::Gradle completed but no non-empty APK was found under $WORKSPACE/android."
+              find "$WORKSPACE/android" -type f -name '*.apk' -print || true
+              exit 1
+            fi
+            echo "Installing APK: $APK"
             adb install "$APK"
             adb shell monkey -p com.omnihub.social 1
             sleep 8
