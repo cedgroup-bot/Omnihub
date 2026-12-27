@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.Signature;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Environment;
@@ -20,7 +21,6 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.File;
 import java.io.FileInputStream;
 import java.security.MessageDigest;
-import java.security.Signature;
 
 @CapacitorPlugin(name = "OmniHubUpdater")
 public class OmniHubUpdaterPlugin extends Plugin {
