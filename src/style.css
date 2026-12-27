@@ -129,3 +129,17 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .update-progress-card>strong{display:block;margin-top:12px;color:#e5dcff;font-size:18px;font-variant-numeric:tabular-nums}
 .update-progress-card>small{display:block;margin-top:5px;color:#8794ad;font-size:10px}
 @keyframes omni-progress{from{transform:translateX(0)}to{transform:translateX(185%)}}
+
+/* v1.0.9 premium vector navigation */
+.nav .ico,.bottom .bottomico{display:grid;place-items:center;flex:0 0 auto}
+.nav .ico svg{width:21px;height:21px;transition:transform .2s,filter .2s}
+.nav button:hover .ico svg{transform:translateY(-1px) scale(1.06)}
+.nav button.active .ico svg{filter:drop-shadow(0 0 7px #b7a2ff99)}
+.bottom .bottomico svg{width:21px;height:21px;display:block;transition:transform .2s}
+.bottom button.active .bottomico svg{filter:drop-shadow(0 2px 5px #fff6)}
+.navbrandmark{font-size:0;position:relative;overflow:hidden;background:linear-gradient(145deg,#c7b4ff 0%,#8063e9 48%,#43c8d6 100%);border:1px solid #ffffff50;box-shadow:0 8px 25px #8060ff45,inset 0 1px #ffffff70}
+.navbrandmark:before{content:"";position:absolute;width:19px;height:19px;border:2px solid #fff;border-radius:7px;transform:rotate(45deg)}
+.navbrandmark:after{content:"";position:absolute;width:8px;height:8px;border-radius:3px;background:#fff;box-shadow:0 0 12px #fff}
+.navpromoicon{font-size:0;position:relative;background:linear-gradient(135deg,#9878f6,#3aaebd);box-shadow:0 5px 16px #7656ed40}
+.navpromoicon:before{content:"✦";font-size:17px;color:#fff;text-shadow:0 1px 8px #fff8}
+@media(max-width:700px){.bottom .bottomico svg{width:21px;height:21px}.bottom button.active .bottomico{box-shadow:0 4px 14px #7656ed66}}
