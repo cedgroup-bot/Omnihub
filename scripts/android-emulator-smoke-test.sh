@@ -196,7 +196,14 @@ CURRENT_STAGE="install_previous_signed_release"
 echo "Replacing debug install with official v1.0.8 release..."
 adb uninstall "$PACKAGE"
 adb install --no-streaming "$BASE_APK"
+CURRENT_STAGE="grant_install_source_permission"
 adb shell appops set "$PACKAGE" REQUEST_INSTALL_PACKAGES allow
+APP_INSTALL_OP="$(adb shell appops get "$PACKAGE" REQUEST_INSTALL_PACKAGES 2>&1 | tr -d '\r')"
+echo "Install-source app-op after grant: $APP_INSTALL_OP"
+if ! printf '%s\n' "$APP_INSTALL_OP" | grep -Eqi 'REQUEST_INSTALL_PACKAGES:.*allow|allow'; then
+  echo "::error::Android did not grant REQUEST_INSTALL_PACKAGES for the signed OmniHub installation."
+  exit 1
+fi
 
 echo "Resolving signed-release launcher activity..."
 SIGNED_LAUNCHER="$(timeout 15s adb shell cmd package resolve-activity --brief "$PACKAGE" 2>/dev/null | tr -d '\r' | grep -F "$PACKAGE/" | tail -n 1 || true)"
