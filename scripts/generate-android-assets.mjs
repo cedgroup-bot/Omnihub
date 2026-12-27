@@ -38,6 +38,7 @@ await Promise.all([
 ]);
 const valuesDir = path.join(root, 'values');
 await mkdir(valuesDir, { recursive: true });
+await writeFile(path.join(valuesDir, 'omnihub_splash_background.xml'), `<?xml version="1.0" encoding="utf-8"?>\n<resources><color name="omnihub_splash_background">#080e1a</color></resources>`);
 await writeFile(path.join(valuesDir, 'ic_launcher_background.xml'), `<?xml version="1.0" encoding="utf-8"?>
 <resources><color name="ic_launcher_background">#101529</color></resources>`);
 
@@ -49,7 +50,7 @@ await mkdir(landscapeDir, { recursive: true });
 await sharp(splash).resize(1920, 1080, { fit: 'contain', background: '#080e1a' }).png().toFile(path.join(landscapeDir, 'splash.png'));
 await writeFile(path.join(drawable, 'launch_background.xml'), `<?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:drawable="#080e1a" />
+    <item android:drawable="@color/omnihub_splash_background" />
     <item><bitmap android:src="@drawable/splash" android:gravity="fill" /></item>
 </layer-list>`);
 console.log('Generated OmniHub web, launcher, adaptive icon, and native Android splash assets.');
