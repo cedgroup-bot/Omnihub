@@ -110,4 +110,99 @@ if grep -E 'FATAL EXCEPTION|Process: com\.omnihub\.social' "$LOG_FILE" | grep -q
   exit 1
 fi
 
+
+
+# Exercise the real signed-release updater, not the debug-signed APK.
+# v1.0.8 is the previous official release; the app must fetch and verify v1.0.9.
+BASE_APK="\${RUNNER_TEMP:-/tmp}/OmniHub-v1.0.8.apk"
+BASE_URL="https://github.com/cedgroup-bot/Omnihub/releases/download/v1.0.8/OmniHub-v1.0.8.apk"
+BASE_SHA256="c5574d2d09b7d2d6fcb7391ff3887cc12e5024587db86763d2939e83d8ff16ba"
+
+echo "Downloading previous official release for signed upgrade coverage..."
+curl --fail --location --retry 3 --retry-all-errors "$BASE_URL" --output "$BASE_APK"
+echo "$BASE_SHA256  $BASE_APK" | sha256sum --check -
+
+echo "Replacing debug install with official v1.0.8 release..."
+adb uninstall "$PACKAGE"
+adb install --no-streaming "$BASE_APK"
+adb shell appops set "$PACKAGE" REQUEST_INSTALL_PACKAGES allow
+
+echo "Launching signed v1.0.8 app..."
+adb shell monkey -p "$PACKAGE" -c android.intent.category.LAUNCHER 1 >/dev/null
+sleep 5
+
+tap_text() {
+  local wanted="$1"
+  local xml_file="\${RUNNER_TEMP:-/tmp}/omnihub-window.xml"
+  local bounds=""
+  for attempt in $(seq 1 25); do
+    adb shell uiautomator dump /sdcard/omnihub-window.xml >/dev/null 2>&1 || true
+    adb pull /sdcard/omnihub-window.xml "$xml_file" >/dev/null 2>&1 || true
+    if [[ -s "$xml_file" ]]; then
+      bounds="$(python3 - "$xml_file" "$wanted" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+root = ET.parse(sys.argv[1]).getroot()
+wanted = sys.argv[2].casefold()
+for node in root.iter("node"):
+    text = (node.attrib.get("text", "") + " " + node.attrib.get("content-desc", "")).strip()
+    if wanted in text.casefold() and node.attrib.get("clickable") == "true":
+        print(node.attrib.get("bounds", ""))
+        break
+PY
+)"
+    fi
+    if [[ "$bounds" =~ ^\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]$ ]]; then
+      local x1 y1 x2 y2
+      read -r x1 y1 x2 y2 < <(printf '%s' "$bounds" | sed -E 's/^\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]$/\1 \2 \3 \4/')
+      adb shell input tap "$(((x1+x2)/2))" "$(((y1+y2)/2))"
+      return 0
+    fi
+    sleep 1
+  done
+  echo "::error::Could not find a clickable UI element containing: $wanted"
+  [[ -s "$xml_file" ]] && cat "$xml_file" || true
+  return 1
+}
+
+echo "Opening More > Check for updates in the signed release app..."
+tap_text "More"
+sleep 1
+tap_text "Check for updates"
+sleep 5
+tap_text "Download & install"
+
+echo "Waiting for Android's real package installer handoff..."
+INSTALLER_READY=0
+for attempt in $(seq 1 150); do
+  RESUMED="$(adb shell dumpsys activity activities 2>/dev/null | grep -E 'mResumedActivity|topResumedActivity' | head -n 2 | tr -d '\r' || true)"
+  if printf '%s' "$RESUMED" | grep -Eqi 'packageinstaller|permissioncontroller'; then
+    INSTALLER_READY=1
+    echo "Android package installer opened after updater download and verification (attempt $attempt)."
+    printf '%s\n' "$RESUMED"
+    break
+  fi
+  if (( attempt % 10 == 0 )); then
+    echo "Updater still processing (attempt $attempt/150)..."
+    adb shell pidof "$PACKAGE" || true
+  fi
+  sleep 1
+done
+
+if [[ "$INSTALLER_READY" -ne 1 ]]; then
+  echo "::error::Updater did not hand off to Android's package installer."
+  adb logcat -d -t 6000 | grep -iE -A 30 -B 8 "$PACKAGE|DownloadManager|PackageInstaller|FATAL EXCEPTION|AndroidRuntime" | tail -n 350 || true
+  adb shell dumpsys activity activities | tail -n 200 || true
+  exit 1
+fi
+
+# Do not confirm installation in CI; verify the old install remains intact.
+INSTALLED_VERSION="$(adb shell dumpsys package "$PACKAGE" | sed -n 's/.*versionName=//p' | head -n 1 | tr -d '\r')"
+if [[ "$INSTALLED_VERSION" != "1.0.8" ]]; then
+  echo "::error::Unexpected installed version before user confirmation: $INSTALLED_VERSION"
+  exit 1
+fi
+
+echo "SUCCESS: signed v1.0.8 performed in-app v1.0.9 download, native verification, and Android installer handoff. User confirmation was intentionally not automated."
+
 echo "SUCCESS: OmniHub installed, launched, and remained in the foreground on Android API 34."
