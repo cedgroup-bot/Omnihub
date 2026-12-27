@@ -373,6 +373,7 @@ echo "Updater tap dispatched through detached ADB client (host PID $TAP_PID)."
 
 CURRENT_STAGE="wait_for_download_verification_and_installer"
 echo "Waiting for native download, APK verification, and Android installer handoff..."
+DOWNLOAD_ENQUEUED=0
 DOWNLOAD_COMPLETED=0
 APK_VERIFIED=0
 INSTALLER_LAUNCH_REQUESTED=0
@@ -381,14 +382,26 @@ for attempt in $(seq 1 150); do
   if ! timeout 5s adb get-state >/dev/null 2>&1; then
     echo "::error::Android emulator disconnected while the native updater was running."
     echo "The updater stage at disconnection was: $CURRENT_STAGE"
+    echo "Native checkpoints before disconnection: enqueued=$DOWNLOAD_ENQUEUED download=$DOWNLOAD_COMPLETED verified=$APK_VERIFIED installer_request=$INSTALLER_LAUNCH_REQUESTED"
     exit 1
   fi
   RESUMED="$(timeout --kill-after=2s 8s adb shell dumpsys activity activities 2>/dev/null | grep -E 'mResumedActivity|topResumedActivity' | head -n 2 | tr -d '\r' || true)"
   UPDATER_LOGS="$(timeout --kill-after=2s 8s adb logcat -d -s OmniHubUpdater 2>/dev/null | tail -n 160 || true)"
 
+  if printf '%s\n' "$UPDATER_LOGS" | grep -Fq "Download enqueued;"; then DOWNLOAD_ENQUEUED=1; fi
   if printf '%s\n' "$UPDATER_LOGS" | grep -Fq "Download completed;"; then DOWNLOAD_COMPLETED=1; fi
   if printf '%s\n' "$UPDATER_LOGS" | grep -Fq "APK verified;"; then APK_VERIFIED=1; fi
   if printf '%s\n' "$UPDATER_LOGS" | grep -Fq "Installer launch requested;"; then INSTALLER_LAUNCH_REQUESTED=1; fi
+  if printf '%s\n' "$UPDATER_LOGS" | grep -Fq "Download failed;"; then
+    echo "::error::Android DownloadManager reported an APK download failure."
+    printf '%s\n' "$UPDATER_LOGS" | tail -n 80
+    exit 1
+  fi
+  if printf '%s\n' "$UPDATER_LOGS" | grep -Fq "Installer launch failed;"; then
+    echo "::error::Native Android installer handoff failed."
+    printf '%s\n' "$UPDATER_LOGS" | tail -n 80
+    exit 1
+  fi
   if printf '%s\n' "$UPDATER_LOGS" | grep -Fq "Install-source permission required;"; then
     echo "::error::Native updater requested install-source permission despite the CI app-op grant."
     printf '%s\n' "$UPDATER_LOGS" | tail -n 80
@@ -402,7 +415,7 @@ for attempt in $(seq 1 150); do
     break
   fi
   if (( attempt % 10 == 0 )); then
-    echo "Updater checkpoint $attempt/150: download=$DOWNLOAD_COMPLETED verified=$APK_VERIFIED installer_request=$INSTALLER_LAUNCH_REQUESTED"
+    echo "Updater checkpoint $attempt/150: enqueued=$DOWNLOAD_ENQUEUED download=$DOWNLOAD_COMPLETED verified=$APK_VERIFIED installer_request=$INSTALLER_LAUNCH_REQUESTED"
     printf '%s\n' "$RESUMED" | tail -n 2
     printf '%s\n' "$UPDATER_LOGS" | tail -n 12
   fi
@@ -411,7 +424,7 @@ done
 
 if [[ "$INSTALLER_READY" -ne 1 ]]; then
   echo "::error::Updater did not open Android's package installer within 150 seconds."
-  echo "Native stage evidence: download=$DOWNLOAD_COMPLETED verified=$APK_VERIFIED installer_request=$INSTALLER_LAUNCH_REQUESTED"
+  echo "Native stage evidence: enqueued=$DOWNLOAD_ENQUEUED download=$DOWNLOAD_COMPLETED verified=$APK_VERIFIED installer_request=$INSTALLER_LAUNCH_REQUESTED"
   echo "Detached ADB tap output:"
   cat "$TAP_LOG_FILE" 2>/dev/null || true
   echo "Native updater log:"
@@ -421,9 +434,9 @@ if [[ "$INSTALLER_READY" -ne 1 ]]; then
   exit 1
 fi
 
-if [[ "$DOWNLOAD_COMPLETED" -ne 1 || "$APK_VERIFIED" -ne 1 || "$INSTALLER_LAUNCH_REQUESTED" -ne 1 ]]; then
+if [[ "$DOWNLOAD_ENQUEUED" -ne 1 || "$DOWNLOAD_COMPLETED" -ne 1 || "$APK_VERIFIED" -ne 1 || "$INSTALLER_LAUNCH_REQUESTED" -ne 1 ]]; then
   echo "::error::Installer activity appeared without all expected native updater checkpoints."
-  echo "Native stage evidence: download=$DOWNLOAD_COMPLETED verified=$APK_VERIFIED installer_request=$INSTALLER_LAUNCH_REQUESTED"
+  echo "Native stage evidence: enqueued=$DOWNLOAD_ENQUEUED download=$DOWNLOAD_COMPLETED verified=$APK_VERIFIED installer_request=$INSTALLER_LAUNCH_REQUESTED"
   adb logcat -d -s OmniHubUpdater 2>/dev/null | tail -n 160 || true
   exit 1
 fi
