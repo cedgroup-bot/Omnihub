@@ -181,6 +181,118 @@ fi
 
 
 
+# Exercise native updater process-death recovery with a real Android DownloadManager transfer.
+# The debug app is deliberately built with the previous release's displayed version so
+# the current published APK is offered. The app is uninstalled below before signed-upgrade
+# coverage, because the debug signing key cannot update the production-signed package.
+CURRENT_STAGE="downloadmanager_process_death_recovery"
+echo "Throttling emulator network and waiting for the real update CTA..."
+adb emu network speed umts >/dev/null 2>&1 || true
+RECOVERY_UI="$DIAG_DIR/recovery-ui.xml"
+RECOVERY_COORDS=""
+for attempt in $(seq 1 45); do
+  if timeout 10s adb shell uiautomator dump --compressed /sdcard/omnihub-recovery-window.xml >/dev/null 2>&1 &&
+     timeout 5s adb exec-out cat /sdcard/omnihub-recovery-window.xml > "$RECOVERY_UI" 2>/dev/null; then
+    RECOVERY_COORDS="$(python3 - "$RECOVERY_UI" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+try: root=ET.parse(sys.argv[1]).getroot()
+except Exception: raise SystemExit(1)
+parents={child:node for node in root.iter() for child in node}
+for node in root.iter():
+    labels={" ".join(node.attrib.get(k,"").split()).strip().lower() for k in ("text","content-desc")}
+    if not labels.intersection({"download & install","download and install"}): continue
+    candidate=node
+    while candidate is not None:
+        if candidate.attrib.get("clickable")=="true" and candidate.attrib.get("enabled","true")=="true":
+            m=re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]",candidate.attrib.get("bounds",""))
+            if m:
+                l,t,r,b=map(int,m.groups()); print((l+r)//2,(t+b)//2); raise SystemExit(0)
+        candidate=parents.get(candidate)
+    m=re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]",node.attrib.get("bounds",""))
+    if m:
+        l,t,r,b=map(int,m.groups()); print((l+r)//2,(t+b)//2); raise SystemExit(0)
+raise SystemExit(1)
+PY
+)" || true
+  [[ -n "$RECOVERY_COORDS" ]] && break
+  sleep 2
+done
+if [[ -z "$RECOVERY_COORDS" ]]; then
+  echo "::error::Could not locate the real Download & install CTA for process-death recovery coverage."
+  cat "$RECOVERY_UI" 2>/dev/null || true
+  exit 1
+fi
+read -r recovery_x recovery_y <<< "$RECOVERY_COORDS"
+echo "Tapping actual update CTA at $recovery_x,$recovery_y"
+adb shell input tap "$recovery_x" "$recovery_y"
+
+RECOVERY_PREFS=""
+RECOVERY_ID=""
+for attempt in $(seq 1 90); do
+  RECOVERY_PREFS="$(timeout 5s adb shell run-as "$PACKAGE" cat shared_prefs/omnihub_native_updater.xml 2>/dev/null | tr -d '\r' || true)"
+  RECOVERY_ID="$(printf '%s' "$RECOVERY_PREFS" | sed -n 's/.*name="downloadId"[^>]*>\([^<]*\)<.*/\1/p' | head -n 1)"
+  if [[ "$RECOVERY_ID" =~ ^[1-9][0-9]*$ ]]; then
+    echo "Native updater persisted DownloadManager ID $RECOVERY_ID."
+    break
+  fi
+  sleep 1
+done
+if [[ ! "$RECOVERY_ID" =~ ^[1-9][0-9]*$ ]]; then
+  echo "::error::Native updater did not persist its DownloadManager ID before the process-death test."
+  printf '%s\n' "$RECOVERY_PREFS"
+  exit 1
+fi
+
+# Wait until the native bridge has observed a real running transfer with bytes,
+# then kill only the app process. DownloadManager is an Android system service.
+TRANSFER_RUNNING=0
+for attempt in $(seq 1 120); do
+  timeout 5s adb logcat -d -s OmniHubUpdater:I | grep -E "Download status; id=$RECOVERY_ID; state=(running|paused|successful); bytes=[1-9][0-9]*/" >/dev/null && {
+    TRANSFER_RUNNING=1
+    break
+  }
+  sleep 1
+done
+if [[ "$TRANSFER_RUNNING" -ne 1 ]]; then
+  echo "::error::Could not observe real DownloadManager bytes for persisted ID $RECOVERY_ID before killing OmniHub."
+  timeout 10s adb logcat -d -s OmniHubUpdater:I | tail -n 120 || true
+  exit 1
+fi
+
+echo "Force-stopping OmniHub while DownloadManager ID $RECOVERY_ID is active..."
+adb shell am force-stop "$PACKAGE"
+sleep 3
+if adb shell pidof "$PACKAGE" >/dev/null 2>&1; then
+  echo "::error::OmniHub process remained alive after force-stop."
+  exit 1
+fi
+
+echo "Relaunching OmniHub and verifying native state recovery..."
+adb shell am start -W -n "$LAUNCHER"
+RECOVERED=0
+for attempt in $(seq 1 45); do
+  timeout 5s adb logcat -d -s OmniHubUpdater:I | grep -F "Recovered saved update; id=$RECOVERY_ID;" >/dev/null && {
+    RECOVERED=1
+    break
+  }
+  sleep 1
+done
+if [[ "$RECOVERED" -ne 1 ]]; then
+  echo "::error::Relaunched OmniHub did not recover the exact persisted DownloadManager ID $RECOVERY_ID."
+  timeout 10s adb logcat -d -s OmniHubUpdater:I | tail -n 180 || true
+  exit 1
+fi
+
+RECOVERY_PREFS_AFTER="$(timeout 5s adb shell run-as "$PACKAGE" cat shared_prefs/omnihub_native_updater.xml 2>/dev/null | tr -d '\r' || true)"
+RECOVERY_ID_AFTER="$(printf '%s' "$RECOVERY_PREFS_AFTER" | sed -n 's/.*name="downloadId"[^>]*>\([^<]*\)<.*/\1/p' | head -n 1)"
+if [[ "$RECOVERY_ID_AFTER" != "$RECOVERY_ID" ]]; then
+  echo "::error::DownloadManager ID changed across process death: before=$RECOVERY_ID after=$RECOVERY_ID_AFTER"
+  exit 1
+fi
+timeout 12s adb logcat -d -s OmniHubUpdater:I | grep -E "Download status; id=$RECOVERY_ID; state=(running|paused|successful); bytes=" | tail -n 5 || true
+echo "PASS: app process was killed during a real DownloadManager transfer and relaunched with the same persisted ID."
+adb emu network speed full >/dev/null 2>&1 || true
+
 # Exercise the real signed-release updater, not the debug-signed APK.
 # Install the fixed previous signed release; resolve the update target dynamically
 # from the current GitHub latest-release metadata so the smoke test does not stale.
