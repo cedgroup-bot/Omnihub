@@ -276,6 +276,27 @@ jobs:
           fi
           echo "Signing certificate matches the currently published release."
 
+      - name: Enable KVM access for Android emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Runner identity:"
+          id
+          if [[ ! -e /dev/kvm ]]; then
+            echo "::error::/dev/kvm is not present on this runner; hardware-accelerated Android emulation is unavailable."
+            exit 1
+          fi
+          echo "KVM device before permission fix:"
+          ls -l /dev/kvm
+          sudo chmod 666 /dev/kvm
+          echo "KVM device after permission fix:"
+          ls -l /dev/kvm
+          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            echo "::error::Runner still cannot read/write /dev/kvm after permission adjustment."
+            exit 1
+          fi
+          echo "KVM is accessible; Android x86_64 emulator can use hardware acceleration."
+
       - name: Upgrade existing OmniHub installation on Android emulator
         uses: reactivecircus/android-emulator-runner@v2
         env:
@@ -295,8 +316,27 @@ jobs:
             set -eu
             PACKAGE="com.omnihub.social"
             EXPECTED_VERSION="${{ steps.version.outputs.version }}"
+            echo "Waiting for Android device..."
+            adb wait-for-device
+            adb get-state
+            echo "Waiting for Android Package Manager..."
+            PACKAGE_READY=0
+            for attempt in $(seq 1 40); do
+              if adb shell cmd package list packages >/dev/null 2>&1; then
+                PACKAGE_READY=1
+                echo "Package Manager is ready (attempt $attempt)."
+                break
+              fi
+              echo "Package Manager is not ready (attempt $attempt/40); retrying..."
+              sleep 3
+            done
+            if [ "$PACKAGE_READY" -ne 1 ]; then
+              echo "::error::Android Package Manager did not become available."
+              adb logcat -d -t 3000 | tail -n 200 || true
+              exit 1
+            fi
             echo "Installing the currently published APK without wiping emulator data..."
-            adb install "${{ runner.temp }}/OmniHub-previous.apk"
+            adb install --no-streaming "${{ runner.temp }}/OmniHub-previous.apk"
             PREVIOUS_PATH="$(adb shell pm path "$PACKAGE" 2>/dev/null | tr -d '\\r')"
             if ! printf '%s\\n' "$PREVIOUS_PATH" | grep -Fq 'package:'; then
               echo "::error::The previously published APK installed but Android cannot resolve package $PACKAGE."
@@ -305,7 +345,7 @@ jobs:
             fi
             echo "Previous OmniHub installation confirmed: $PREVIOUS_PATH"
             echo "Applying the new APK over the existing installation..."
-            adb install -r "OmniHub-v${{ steps.version.outputs.version }}.apk"
+            adb install --no-streaming -r "OmniHub-v${{ steps.version.outputs.version }}.apk"
             INSTALLED_INFO="$(adb shell dumpsys package "$PACKAGE" | tr -d '\\r')"
             printf '%s\\n' "$INSTALLED_INFO" | grep -F "versionName=$EXPECTED_VERSION"
             echo "Resolving and launching the upgraded app with Activity Manager..."
