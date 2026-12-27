@@ -136,7 +136,7 @@ adb shell monkey -p "$PACKAGE" -c android.intent.category.LAUNCHER 1 >/dev/null
 echo "Waiting for the signed-release automatic update check..."
 sleep 8
 
-screen_size="$(adb shell wm size | sed -n 's/.*: *\([0-9]*\\)x\([0-9]*\\).*/\\1 \\2/p' | tail -n 1)"
+screen_size="$(adb shell wm size | sed -n 's/.*: *\([0-9]*\)x\([0-9]*\).*/\1 \2/p' | tail -n 1)"
 read -r screen_w screen_h <<< "$screen_size"
 if [[ -z "${screen_w:-}" || -z "${screen_h:-}" || "$screen_w" -lt 600 || "$screen_h" -lt 1000 ]]; then
   echo "::error::Unexpected emulator screen size: ${screen_size:-unknown}"
