@@ -57,6 +57,10 @@ require("const downloadId=String(started?.downloadId??'');" in js and
 require("let activeDownloadId=null;" in js and
         "OmniHubUpdater.cancelDownload({downloadId:activeDownloadId})" in js,
         "JavaScript cleans up the native download when the update flow fails")
+require("document.visibilityState==='hidden'" in js and
+        "document.addEventListener('visibilitychange',onVisible)" in js and
+        "deadline=Date.now()+15*60*1000" in js,
+        "backgrounded WebView time does not consume the active updater download timeout")
 
 start_download = java[java.find("public void startDownload(PluginCall call)"):java.find("@PluginMethod", java.find("public void startDownload(PluginCall call)") + 1)]
 require("Invalid update APK filename." in start_download and
