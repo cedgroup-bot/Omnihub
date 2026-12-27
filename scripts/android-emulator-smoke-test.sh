@@ -438,8 +438,8 @@ if [[ ! "$tap_x" =~ ^[0-9]+$ || ! "$tap_y" =~ ^[0-9]+$ ]]; then
 fi
 
 # Capture transport and host-process evidence on both sides of the real updater tap.
-# The emulator is owned by android-emulator-runner, so this script is not its
-# parent and cannot truthfully collect wait(2)'s exit status. Record that limit.
+# The runner owns the emulator lifecycle; this smoke script cannot wait(2) on it.
+# The pre-launch executable wrapper records the real emulator exit status separately.
 capture_tap_boundary() {
   local label="$1"
   local output="$DIAG_DIR/adb-$label.txt"
@@ -460,7 +460,7 @@ capture_tap_boundary() {
       echo
       cat "/proc/$pid/status" 2>/dev/null | grep -E '^(Name|State|PPid|Threads|VmRSS):' || true
     done
-    echo "emulator_exit_status=not_observable_from_smoke_script (emulator is a sibling/ancestor-owned process managed by android-emulator-runner)"
+    echo "emulator_exit_status=not_observable_from_smoke_script; see $DIAG_DIR/emulator-process-exit-status.txt for the instrumented executable wait status"
   } > "$output" 2>&1
 }
 capture_tap_boundary "before-updater-tap"
