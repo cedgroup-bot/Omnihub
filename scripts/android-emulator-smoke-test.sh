@@ -186,13 +186,55 @@ fi
 # the current published APK is offered. The app is uninstalled below before signed-upgrade
 # coverage, because the debug signing key cannot update the production-signed package.
 CURRENT_STAGE="downloadmanager_process_death_recovery"
-echo "Moving the updater smoke test onto throttled cellular data (Wi-Fi bypasses emulator cellular speed limits)..."
-adb shell svc wifi disable
-adb shell svc data enable
-adb emu network speed umts >/dev/null 2>&1
+echo "Opening OmniHub's real update-check screen before throttling the transfer..."
+# Do not rely on the asynchronous startup check: it intentionally stays silent
+# when the network request fails or no newer release exists. Drive the same
+# visible More -> Check for updates path a user uses, while Wi-Fi is still on.
+tap_accessibility_label() {
+  local wanted="$1" hierarchy="$2" coords=""
+  for attempt in $(seq 1 20); do
+    if timeout 8s adb shell uiautomator dump --compressed /sdcard/omnihub-nav-window.xml >/dev/null 2>&1 &&
+       timeout 5s adb exec-out cat /sdcard/omnihub-nav-window.xml > "$hierarchy" 2>/dev/null; then
+      coords="$(python3 - "$hierarchy" "$wanted" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+try: root=ET.parse(sys.argv[1]).getroot()
+except Exception: raise SystemExit(1)
+wanted=" ".join(sys.argv[2].split()).lower()
+parents={child:node for node in root.iter() for child in node}
+for node in root.iter():
+    label=" ".join((node.attrib.get("text","")+" "+node.attrib.get("content-desc","")).split()).lower()
+    if wanted not in label: continue
+    candidate=node
+    while candidate is not None:
+        if candidate.attrib.get("clickable")=="true" and candidate.attrib.get("enabled","true")=="true":
+            m=re.fullmatch(r"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]",candidate.attrib.get("bounds",""))
+            if m:
+                l,t,r,b=map(int,m.groups())
+                if r>l and b>t: print((l+r)//2,(t+b)//2); raise SystemExit(0)
+        candidate=parents.get(candidate)
+raise SystemExit(1)
+PY
+)" || true
+    if [[ -n "$coords" ]]; then
+      read -r x y <<< "$coords"
+      echo "Tapping '$wanted' at $x,$y"
+      adb shell input tap "$x" "$y"
+      return 0
+    fi
+    sleep 1
+  done
+  echo "::error::Could not find accessible control containing '$wanted'."
+  cat "$hierarchy" 2>/dev/null || true
+  return 1
+}
+
+NAV_UI="$DIAG_DIR/updater-navigation.xml"
+tap_accessibility_label "More" "$NAV_UI"
+tap_accessibility_label "Check for updates" "$NAV_UI"
+
 RECOVERY_UI="$DIAG_DIR/recovery-ui.xml"
 RECOVERY_COORDS=""
-for attempt in $(seq 1 45); do
+for attempt in $(seq 1 30); do
   if timeout 10s adb shell uiautomator dump --compressed /sdcard/omnihub-recovery-window.xml >/dev/null 2>&1 &&
      timeout 5s adb exec-out cat /sdcard/omnihub-recovery-window.xml > "$RECOVERY_UI" 2>/dev/null; then
     RECOVERY_COORDS="$(python3 - "$RECOVERY_UI" <<'PY'
@@ -206,11 +248,11 @@ for node in root.iter():
     candidate=node
     while candidate is not None:
         if candidate.attrib.get("clickable")=="true" and candidate.attrib.get("enabled","true")=="true":
-            m=re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]",candidate.attrib.get("bounds",""))
+            m=re.fullmatch(r"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]",candidate.attrib.get("bounds",""))
             if m:
                 l,t,r,b=map(int,m.groups()); print((l+r)//2,(t+b)//2); raise SystemExit(0)
         candidate=parents.get(candidate)
-    m=re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]",node.attrib.get("bounds",""))
+    m=re.fullmatch(r"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]",node.attrib.get("bounds",""))
     if m:
         l,t,r,b=map(int,m.groups()); print((l+r)//2,(t+b)//2); raise SystemExit(0)
 raise SystemExit(1)
@@ -221,10 +263,15 @@ PY
   sleep 2
 done
 if [[ -z "$RECOVERY_COORDS" ]]; then
-  echo "::error::Could not locate the real Download & install CTA for process-death recovery coverage."
+  echo "::error::Explicit update check did not expose the real Download & install CTA. The screen below distinguishes no newer release from a failed update check."
   cat "$RECOVERY_UI" 2>/dev/null || true
   exit 1
 fi
+
+echo "Switching the APK transfer to throttled cellular data (Wi-Fi bypasses emulator cellular speed limits)..."
+adb shell svc wifi disable
+adb shell svc data enable
+adb emu network speed umts >/dev/null 2>&1
 read -r recovery_x recovery_y <<< "$RECOVERY_COORDS"
 echo "Tapping actual update CTA at $recovery_x,$recovery_y"
 adb shell input tap "$recovery_x" "$recovery_y"
