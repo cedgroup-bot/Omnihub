@@ -12,32 +12,52 @@ mkdir -p "$DIAG_DIR"
 LOGCAT_PID=""
 TAP_PID=""
 TAP_LOG_FILE="$DIAG_DIR/updater-tap.txt"
+UI_HIERARCHY="$DIAG_DIR/updater-ui-hierarchy.xml"
+CURRENT_STAGE="initialization"
 
 collect_failure_diagnostics() {
   status=$?
   if [[ "$status" -ne 0 ]]; then
     {
       echo "exit_code=$status"
+      echo "failed_stage=$CURRENT_STAGE"
       date -Is
       echo "=== host memory ==="
       free -h || true
       echo "=== emulator / adb processes ==="
-      ps -eo pid,ppid,stat,rss,etime,args | grep -E '[e]mulator|[q]emu|[a]db' || true
+      ps -eo pid,ppid,stat,rss,etime,args | grep -E '[e]mulator|[q]emu|[a]db|[n]etsimd' || true
       echo "=== KVM ==="
       ls -l /dev/kvm 2>&1 || true
-      echo "=== host OOM evidence ==="
-      (sudo dmesg -T 2>/dev/null || dmesg -T 2>/dev/null || true) | grep -iE 'out of memory|oom-kill|killed process|memory cgroup' | tail -n 60 || true
+      echo "=== host OOM / emulator evidence ==="
+      (sudo dmesg -T 2>/dev/null || dmesg -T 2>/dev/null || true) | grep -iE 'out of memory|oom-kill|killed process|memory cgroup|qemu|emulator' | tail -n 100 || true
+      echo "=== emulator crashpad inventory ==="
+      find /tmp/android-runner -maxdepth 4 -printf '%y %p %s bytes\n' 2>/dev/null | head -n 500 || true
     } > "$DIAG_DIR/host-state.txt"
+
     if timeout 5s adb get-state >/dev/null 2>&1; then
       timeout 10s adb exec-out screencap -p > "$DIAG_DIR/failure-screen.png" 2>/dev/null || true
       timeout 10s adb shell dumpsys activity activities > "$DIAG_DIR/activity-state.txt" 2>&1 || true
-      timeout 10s adb logcat -d -b all -t 6000 > "$DIAG_DIR/failure-logcat.txt" 2>&1 || true
+      timeout 10s adb shell dumpsys download > "$DIAG_DIR/download-manager.txt" 2>&1 || true
+      timeout 10s adb shell dumpsys package "$PACKAGE" > "$DIAG_DIR/package-state.txt" 2>&1 || true
+      timeout 10s adb shell cmd appops get "$PACKAGE" REQUEST_INSTALL_PACKAGES > "$DIAG_DIR/install-source-appop.txt" 2>&1 || true
+      timeout 10s adb logcat -d -b all -t 8000 > "$DIAG_DIR/failure-logcat.txt" 2>&1 || true
+      timeout 12s adb shell uiautomator dump --compressed /sdcard/omnihub-failure-window.xml > "$DIAG_DIR/uiautomator-dump.txt" 2>&1 || true
+      timeout 5s adb exec-out cat /sdcard/omnihub-failure-window.xml > "$DIAG_DIR/failure-ui-hierarchy.xml" 2>/dev/null || true
     else
       echo "ADB device unavailable during failure capture." > "$DIAG_DIR/adb-disconnected.txt"
     fi
+
+    shopt -s nullglob
+    for crash_db in /tmp/android-runner/emu-crash-*; do
+      cp -a "$crash_db" "$DIAG_DIR/" 2>/dev/null || true
+    done
+
     echo "::group::Android emulator failure diagnostics"
     cat "$DIAG_DIR/host-state.txt" 2>/dev/null || true
     tail -n 180 "$LIVE_LOG_FILE" 2>/dev/null || true
+    if [[ -f "$DIAG_DIR/failure-logcat.txt" ]]; then
+      grep -iE -A 20 -B 6 "$PACKAGE|OmniHubUpdater|FATAL EXCEPTION|AndroidRuntime|chromium|Capacitor|crash_dump|tombstone|ActivityTaskManager|DownloadManager|PackageInstaller" "$DIAG_DIR/failure-logcat.txt" | tail -n 260 || true
+    fi
     echo "::endgroup::"
   fi
   if [[ -n "$TAP_PID" ]]; then
@@ -56,6 +76,7 @@ echo "Workspace: $WORKSPACE"
 test -d "$ANDROID_DIR" || { echo "::error::Android project directory missing: $ANDROID_DIR"; exit 1; }
 test -s "$APK" || { echo "::error::Debug APK missing or empty: $APK"; find "$ANDROID_DIR" -type f -name '*.apk' -print || true; exit 1; }
 
+CURRENT_STAGE="wait_for_android_device"
 echo "Waiting for Android device..."
 adb wait-for-device
 adb get-state
@@ -97,6 +118,7 @@ fi
 adb logcat -c || true
 adb logcat -b all -v threadtime > "$LIVE_LOG_FILE" 2>&1 &
 LOGCAT_PID=$!
+CURRENT_STAGE="install_debug_apk"
 echo "Installing debug APK..."
 adb install --no-streaming -r "$APK"
 
@@ -165,10 +187,12 @@ BASE_APK="/tmp/OmniHub-v1.0.8.apk"
 BASE_URL="https://github.com/cedgroup-bot/Omnihub/releases/download/v1.0.8/OmniHub-v1.0.8.apk"
 BASE_SHA256="c5574d2d09b7d2d6fcb7391ff3887cc12e5024587db86763d2939e83d8ff16ba"
 
+CURRENT_STAGE="download_previous_release"
 echo "Downloading previous official release for signed upgrade coverage..."
 curl --fail --location --retry 3 --retry-all-errors "$BASE_URL" --output "$BASE_APK"
 echo "$BASE_SHA256  $BASE_APK" | sha256sum --check -
 
+CURRENT_STAGE="install_previous_signed_release"
 echo "Replacing debug install with official v1.0.8 release..."
 adb uninstall "$PACKAGE"
 adb install --no-streaming "$BASE_APK"
@@ -215,65 +239,152 @@ fi
 
 # v1.0.8 automatically checks GitHub after launch. The published v1.0.9
 # release should open the actual update modal; no debug/test build is used.
+CURRENT_STAGE="wait_for_signed_release_update_dialog"
 echo "Waiting for the signed-release automatic update check..."
 sleep 12
 
-# Do not query wm size or capture a screenshot before the tap. Both operations
-# have repeatedly stalled the API-34 hosted AVD even while the app process was
-# alive. The pixel_2 AVD profile boots at 1080x1920 (confirmed in emulator
-# startup diagnostics), so use that deterministic display geometry instead of
-# making a fragile synchronous display-service RPC.
-screen_w=1080
-screen_h=1920
-# The signed v1.0.8 update modal places its primary CTA in the lower-right
-# action row. The previous 80%/70% tap landed in the explanatory text panel,
-# so it never invoked the download. Target the center of "Download & install".
-tap_x=$((screen_w * 61 / 100))
-tap_y=$((screen_h * 77 / 100))
-echo "Dispatching signed updater Download & install action at $tap_x,$tap_y using pixel_2 1080x1920 profile..."
-# Android's input tap waits for the target UI thread to finish processing the
-# event. On a busy Capacitor WebView, the event can be injected while the
-# synchronous ADB shell remains blocked. Detach the ADB client on the runner,
-# not a background process inside Android's shell, and let the installer
-# handoff below prove that the real UI action was accepted.
-: > "$TAP_LOG_FILE"
-timeout --signal=TERM --kill-after=2s 20s adb shell input tap "$tap_x" "$tap_y" >"$TAP_LOG_FILE" 2>&1 &
-TAP_PID=$!
-echo "Updater tap sent through detached ADB client (host PID $TAP_PID); verifying real installer handoff independently..."
-
-echo "Waiting for Android's real package installer handoff..."
-INSTALLER_READY=0
-for attempt in $(seq 1 120); do
+# Use Android accessibility bounds to hit the real action. Previous hard-coded
+# screen percentages missed this button on the captured 1080x1920 update dialog.
+# If Android does not expose the button, fail with evidence instead of guessing.
+CURRENT_STAGE="locate_download_install_button"
+echo "Waiting for the signed-release Download & install button in Android's UI hierarchy..."
+BUTTON_COORDS=""
+for attempt in $(seq 1 20); do
   if ! timeout 5s adb get-state >/dev/null 2>&1; then
-    echo "::error::Android emulator disconnected while the updater was running."
-    echo "The failure is an emulator/device loss, not a 150-second updater timeout."
+    echo "::error::Android emulator disconnected before the updater button could be located."
     exit 1
   fi
-  RESUMED="$(timeout --kill-after=2s 6s adb shell dumpsys activity activities 2>/dev/null | grep -E 'mResumedActivity|topResumedActivity' | head -n 2 | tr -d '\r' || true)"
-  if printf '%s' "$RESUMED" | grep -Eqi 'packageinstaller|permissioncontroller'; then
+  if timeout --kill-after=2s 12s adb shell uiautomator dump --compressed /sdcard/omnihub-update-window.xml > "$DIAG_DIR/uiautomator-dump.txt" 2>&1; then
+    if timeout 5s adb exec-out cat /sdcard/omnihub-update-window.xml > "$UI_HIERARCHY" 2>/dev/null; then
+      BUTTON_COORDS="$(python3 - "$UI_HIERARCHY" <<'PY'
+import re
+import sys
+import xml.etree.ElementTree as ET
+
+try:
+    root = ET.parse(sys.argv[1]).getroot()
+except Exception:
+    raise SystemExit(2)
+
+parents = {child: node for node in root.iter() for child in node}
+targets = {"download & install", "download and install"}
+
+def normalized(value):
+    return " ".join((value or "").split()).strip().lower()
+
+for node in root.iter():
+    labels = {
+        normalized(node.attrib.get("text")),
+        normalized(node.attrib.get("content-desc")),
+    }
+    if not labels.intersection(targets):
+        continue
+    candidate = node
+    while candidate is not None:
+        bounds = candidate.attrib.get("bounds", "")
+        match = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", bounds)
+        if candidate.attrib.get("clickable") == "true" and candidate.attrib.get("enabled", "true") == "true" and match:
+            left, top, right, bottom = map(int, match.groups())
+            if right > left and bottom > top:
+                print((left + right) // 2, (top + bottom) // 2)
+                raise SystemExit(0)
+        candidate = parents.get(candidate)
+raise SystemExit(1)
+PY
+)" || true
+      if [[ -n "$BUTTON_COORDS" ]]; then
+        break
+      fi
+    fi
+  fi
+  echo "Update CTA is not exposed yet by accessibility (attempt $attempt/20); retrying..."
+  sleep 2
+done
+
+if [[ -z "$BUTTON_COORDS" ]]; then
+  echo "::error::Android accessibility could not locate a clickable Download & install button. Refusing to tap guessed coordinates."
+  cat "$DIAG_DIR/uiautomator-dump.txt" 2>/dev/null || true
+  if timeout 5s adb get-state >/dev/null 2>&1; then
+    timeout 10s adb exec-out screencap -p > "$DIAG_DIR/updater-dialog-no-accessible-cta.png" 2>/dev/null || true
+  fi
+  exit 1
+fi
+
+read -r tap_x tap_y <<< "$BUTTON_COORDS"
+if [[ ! "$tap_x" =~ ^[0-9]+$ || ! "$tap_y" =~ ^[0-9]+$ ]]; then
+  echo "::error::Accessibility returned invalid updater button bounds: $BUTTON_COORDS"
+  exit 1
+fi
+
+timeout 10s adb exec-out screencap -p > "$DIAG_DIR/updater-dialog-before-tap.png" 2>/dev/null || true
+echo "Located actual Download & install accessibility node; tapping its bounds center at $tap_x,$tap_y."
+CURRENT_STAGE="dispatch_download_install_button"
+: > "$TAP_LOG_FILE"
+timeout --signal=TERM --kill-after=2s 20s adb shell input tap "$tap_x" "$tap_y" > "$TAP_LOG_FILE" 2>&1 &
+TAP_PID=$!
+echo "Updater tap dispatched through detached ADB client (host PID $TAP_PID)."
+
+CURRENT_STAGE="wait_for_download_verification_and_installer"
+echo "Waiting for native download, APK verification, and Android installer handoff..."
+DOWNLOAD_COMPLETED=0
+APK_VERIFIED=0
+INSTALLER_LAUNCH_REQUESTED=0
+INSTALLER_READY=0
+for attempt in $(seq 1 150); do
+  if ! timeout 5s adb get-state >/dev/null 2>&1; then
+    echo "::error::Android emulator disconnected while the native updater was running."
+    echo "The updater stage at disconnection was: $CURRENT_STAGE"
+    exit 1
+  fi
+  RESUMED="$(timeout --kill-after=2s 8s adb shell dumpsys activity activities 2>/dev/null | grep -E 'mResumedActivity|topResumedActivity' | head -n 2 | tr -d '\r' || true)"
+  UPDATER_LOGS="$(timeout --kill-after=2s 8s adb logcat -d -s OmniHubUpdater 2>/dev/null | tail -n 160 || true)"
+
+  if printf '%s\n' "$UPDATER_LOGS" | grep -Fq "Download completed;"; then DOWNLOAD_COMPLETED=1; fi
+  if printf '%s\n' "$UPDATER_LOGS" | grep -Fq "APK verified;"; then APK_VERIFIED=1; fi
+  if printf '%s\n' "$UPDATER_LOGS" | grep -Fq "Installer launch requested;"; then INSTALLER_LAUNCH_REQUESTED=1; fi
+  if printf '%s\n' "$UPDATER_LOGS" | grep -Fq "Install-source permission required;"; then
+    echo "::error::Native updater requested install-source permission despite the CI app-op grant."
+    printf '%s\n' "$UPDATER_LOGS" | tail -n 80
+    exit 1
+  fi
+
+  if printf '%s\n' "$RESUMED" | grep -Eqi 'packageinstaller|permissioncontroller'; then
     INSTALLER_READY=1
-    echo "Android package installer opened after updater download and verification (attempt $attempt)."
+    echo "Android package installer became the resumed activity (attempt $attempt/150)."
     printf '%s\n' "$RESUMED"
-    # The foreground installer is the proof; synchronous ADB completion is not.
-    kill "$TAP_PID" 2>/dev/null || true
-    wait "$TAP_PID" 2>/dev/null || true
-    TAP_PID=""
     break
   fi
   if (( attempt % 10 == 0 )); then
-    echo "Updater still processing (attempt $attempt/120)..."
-    timeout --kill-after=2s 5s adb shell pidof "$PACKAGE" || true
+    echo "Updater checkpoint $attempt/150: download=$DOWNLOAD_COMPLETED verified=$APK_VERIFIED installer_request=$INSTALLER_LAUNCH_REQUESTED"
+    printf '%s\n' "$RESUMED" | tail -n 2
+    printf '%s\n' "$UPDATER_LOGS" | tail -n 12
   fi
   sleep 1
 done
 
 if [[ "$INSTALLER_READY" -ne 1 ]]; then
-  echo "::error::Updater did not hand off to Android's package installer."
+  echo "::error::Updater did not open Android's package installer within 150 seconds."
+  echo "Native stage evidence: download=$DOWNLOAD_COMPLETED verified=$APK_VERIFIED installer_request=$INSTALLER_LAUNCH_REQUESTED"
   echo "Detached ADB tap output:"
   cat "$TAP_LOG_FILE" 2>/dev/null || true
-  timeout 10s adb logcat -d -t 6000 | grep -iE -A 30 -B 8 "$PACKAGE|DownloadManager|PackageInstaller|FATAL EXCEPTION|AndroidRuntime" | tail -n 350 || true
+  echo "Native updater log:"
+  adb logcat -d -s OmniHubUpdater 2>/dev/null | tail -n 160 || true
+  timeout 10s adb logcat -d -t 8000 | grep -iE -A 24 -B 8 "$PACKAGE|DownloadManager|PackageInstaller|FATAL EXCEPTION|AndroidRuntime" | tail -n 350 || true
   adb shell dumpsys activity activities | tail -n 200 || true
   exit 1
+fi
+
+if [[ "$DOWNLOAD_COMPLETED" -ne 1 || "$APK_VERIFIED" -ne 1 || "$INSTALLER_LAUNCH_REQUESTED" -ne 1 ]]; then
+  echo "::error::Installer activity appeared without all expected native updater checkpoints."
+  echo "Native stage evidence: download=$DOWNLOAD_COMPLETED verified=$APK_VERIFIED installer_request=$INSTALLER_LAUNCH_REQUESTED"
+  adb logcat -d -s OmniHubUpdater 2>/dev/null | tail -n 160 || true
+  exit 1
+fi
+
+if [[ -n "$TAP_PID" ]]; then
+  kill "$TAP_PID" 2>/dev/null || true
+  wait "$TAP_PID" 2>/dev/null || true
+  TAP_PID=""
 fi
 
 # Do not confirm installation in CI; verify the old install remains intact.
