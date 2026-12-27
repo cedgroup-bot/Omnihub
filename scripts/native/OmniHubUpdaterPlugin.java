@@ -133,8 +133,17 @@ public class OmniHubUpdaterPlugin extends Plugin {
 
     @PluginMethod
     public void getActiveDownload(PluginCall call) {
-        try { call.resolve(activeUpdateResult()); }
-        catch (Exception e) { call.reject("Could not recover the saved OmniHub update.", e); }
+        try {
+            com.getcapacitor.JSObject result = activeUpdateResult();
+            android.util.Log.i(TAG, "Recovered saved update; id=" + result.optString("downloadId", "") +
+                "; status=" + result.optString("status", "none") +
+                "; phase=" + result.optString("phase", "none") +
+                "; bytes=" + result.optLong("downloadedBytes", 0));
+            call.resolve(result);
+        } catch (Exception e) {
+            android.util.Log.e(TAG, "Could not recover the saved OmniHub update.", e);
+            call.reject("Could not recover the saved OmniHub update.", e);
+        }
     }
 
     @PluginMethod
@@ -314,6 +323,8 @@ public class OmniHubUpdaterPlugin extends Plugin {
             }
             String reason = status == DownloadManager.STATUS_PAUSED ? pausedReason(reasonCode) :
                 status == DownloadManager.STATUS_FAILED ? "Download failed (reason " + reasonCode + ")" : "";
+            android.util.Log.i(TAG, "Download status; id=" + id + "; state=" + state +
+                "; bytes=" + downloaded + "/" + total);
             com.getcapacitor.JSObject result = new com.getcapacitor.JSObject();
             result.put("status", state);
             result.put("downloadedBytes", downloaded);
