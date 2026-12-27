@@ -42,7 +42,13 @@ require("signingCertificateSha256" in java and "getLongVersionCode()" in java,
 cancel_start = java.find("public void cancelDownload(PluginCall call)")
 require(cancel_start >= 0 and "manager().remove(id)" in java[cancel_start:],
         "native cancelDownload removes failed or timed-out DownloadManager jobs")
-require("readDownloadId(PluginCall call)" in java and\n        "raw instanceof Number" in java and\n        "Long.toString(id)" in java,\n        "native bridge preserves DownloadManager IDs as decimal strings and accepts numeric/string input")\nrequire("const downloadId=String(started?.downloadId??'');" in js and\n        "^[1-9][0-9]*$" in js,\n        "JavaScript validates and preserves the native download ID before polling")\nrequire("let activeDownloadId=null;" in js and
+require("readDownloadId(PluginCall call)" in java and
+        "raw instanceof Number" in java and
+        "Long.toString(id)" in java,
+        "native bridge preserves DownloadManager IDs as decimal strings and accepts numeric/string input")
+require("const downloadId=String(started?.downloadId??'');" in js and
+        "^[1-9][0-9]*$" in js,
+        "JavaScript validates and preserves the native download ID before polling")\nrequire("let activeDownloadId=null;" in js and
         "OmniHubUpdater.cancelDownload({downloadId:activeDownloadId})" in js,
         "JavaScript cleans up the native download when the update flow fails")
 
