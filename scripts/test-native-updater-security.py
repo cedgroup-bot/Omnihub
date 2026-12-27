@@ -1,0 +1,61 @@
+#!/usr/bin/env python3
+"""Static regression checks for the native APK installer trust boundary."""
+from pathlib import Path
+import re
+
+java = Path("scripts/native/OmniHubUpdaterPlugin.java").read_text()
+js = Path("src/main.js").read_text()
+
+def require(condition, message):
+    if not condition:
+        raise SystemExit("FAIL: " + message)
+    print("PASS: " + message)
+
+# Bound the method using the next class-level closing brace; this also ensures
+# the assertion is against installApk rather than verifyDownload.
+start = java.find("public void installApk(PluginCall call)")
+require(start >= 0, "native installApk method exists")
+body_start = java.find("{", start)
+depth, end = 0, None
+for i in range(body_start, len(java)):
+    if java[i] == "{":
+        depth += 1
+    elif java[i] == "}":
+        depth -= 1
+        if depth == 0:
+            end = i
+            break
+require(end is not None, "native installApk method has balanced braces")
+install_body = java[body_start:end + 1]
+
+guard = install_body.find("verifyApk(id, call.getString(\"expectedSha256\")")
+handoff = install_body.find("FileProvider.getUriForFile")
+require(guard >= 0 and handoff > guard,
+        "installApk performs native checksum/package/version/signature verification before installer handoff")
+require("expectedPackageName" in install_body and "expectedVersion" in install_body,
+        "native install boundary requires expected package and version")
+require("expectedSha256" in install_body,
+        "native install boundary requires expected SHA-256")
+require("signingCertificateSha256" in java and "getLongVersionCode()" in java,
+        "verification checks installed signing identity and monotonic versionCode")
+
+cancel_start = java.find("public void cancelDownload(PluginCall call)")
+require(cancel_start >= 0 and "manager().remove(id)" in java[cancel_start:],
+        "native cancelDownload removes failed or timed-out DownloadManager jobs")
+require("let activeDownloadId=null;" in js and
+        "OmniHubUpdater.cancelDownload({downloadId:activeDownloadId})" in js,
+        "JavaScript cleans up the native download when the update flow fails")
+
+start_download = java[java.find("public void startDownload(PluginCall call)"):java.find("@PluginMethod", java.find("public void startDownload(PluginCall call)") + 1)]
+require("Invalid update APK filename." in start_download and
+        "fileName.matches(\"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$\")" in start_download,
+        "download destination filename rejects path separators and traversal input")
+
+calls = re.findall(r"OmniHubUpdater\.installApk\(\{([^}]*)\}\)", js)
+require(len(calls) == 2, "both normal and permission-retry installer paths are present")
+require(all("expectedSha256:asset.digest" in call and
+            "expectedPackageName:'com.omnihub.social'" in call and
+            "expectedVersion:version" in call for call in calls),
+        "both JavaScript installer paths pass all native verification inputs")
+
+print("Native updater security regression checks passed.")

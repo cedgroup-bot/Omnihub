@@ -11,7 +11,7 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -26,11 +26,15 @@ jobs:
       - name: Audit dependency vulnerabilities
         run: npm audit --audit-level=high
       - name: Build web app
+        env:
+          VITE_APP_VERSION: 1.0.8
         run: npm run build
       - name: Add Android platform
         run: npx cap add android
       - name: Run Android installer security guard
         run: python3 scripts/configure-native-updater.py
+      - name: Test native updater verification boundary
+        run: python3 scripts/test-native-updater-security.py
       - name: Generate OmniHub brand assets
         run: npm run brand:assets
       - name: Generate native Android launcher resources
@@ -52,3 +56,35 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
+      - name: Enable KVM access for Android emulator
+        run: |
+          echo "Runner identity:"
+          id
+          if [[ ! -e /dev/kvm ]]; then
+            echo "::error::/dev/kvm is not present on this runner; hardware-accelerated Android emulation is unavailable."
+            exit 1
+          fi
+          echo "KVM device before permission fix:"
+          ls -l /dev/kvm
+          sudo chmod 666 /dev/kvm
+          echo "KVM device after permission fix:"
+          ls -l /dev/kvm
+          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            echo "::error::Runner still cannot read/write /dev/kvm after permission adjustment."
+            exit 1
+          fi
+          echo "KVM is accessible; Android x86_64 emulator can use hardware acceleration."
+      - name: Install and launch on Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 3072
+          script: bash "${{ github.workspace }}/scripts/android-emulator-smoke-test.sh"
+
+# Keep native updater security regression checks in the debug validation path.
