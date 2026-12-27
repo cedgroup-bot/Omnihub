@@ -5,6 +5,7 @@ import re
 
 java = Path("scripts/native/OmniHubUpdaterPlugin.java").read_text()
 js = Path("src/main.js").read_text()
+smoke = Path("scripts/android-emulator-smoke-test.sh").read_text()
 
 def require(condition, message):
     if not condition:
@@ -86,5 +87,19 @@ require('private static final String TAG = "OmniHubUpdater"' in java and
         "Installer launch requested; version=" in java and
         "Installer launch failed; id=" in java,
         "native updater exposes diagnostic checkpoints for download, verification and installer handoff")
+
+require('private static final String TAG = "OmniHubUpdater"' in java and
+        "Download enqueued; id=" in java and
+        "Download completed; id=" in java and
+        "APK verified; version=" in java and
+        "Installer launch requested; version=" in java and
+        "Installer launch failed; id=" in java,
+        "native updater exposes diagnostic checkpoints for download, verification and installer handoff")
+require("uiautomator dump" in smoke and
+        "download & install" in smoke and
+        "Refusing to tap guessed coordinates" in smoke and
+        "screen_area * 0.30" in smoke and
+        "screen_w" not in smoke and "screen_h" not in smoke,
+        "updater smoke test locates the named CTA from accessibility bounds without fixed coordinates")
 
 print("Native updater security regression checks passed.")
