@@ -47,6 +47,31 @@ jobs:
       - name: Build debug APK
         working-directory: android
         run: ./gradlew assembleDebug
+      - name: Upload installable debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: OmniHub-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
+      - name: Enable KVM access for Android emulator
+        run: |
+          echo "Runner identity:"
+          id
+          if [[ ! -e /dev/kvm ]]; then
+            echo "::error::/dev/kvm is not present on this runner; hardware-accelerated Android emulation is unavailable."
+            exit 1
+          fi
+          echo "KVM device before permission fix:"
+          ls -l /dev/kvm
+          sudo chmod 666 /dev/kvm
+          echo "KVM device after permission fix:"
+          ls -l /dev/kvm
+          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            echo "::error::Runner still cannot read/write /dev/kvm after permission adjustment."
+            exit 1
+          fi
+          echo "KVM is accessible; Android x86_64 emulator can use hardware acceleration."
       - name: Install and launch on Android emulator
         uses: reactivecircus/android-emulator-runner@v2
         env:
@@ -59,10 +84,3 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 3072
           script: bash "${{ github.workspace }}/scripts/android-emulator-smoke-test.sh"
-      - name: Upload installable debug APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: OmniHub-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 30
