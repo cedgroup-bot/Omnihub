@@ -110,8 +110,15 @@ async function installLatestUpdate(release){
 async function recoverSavedUpdate(){
  if(!Capacitor.isNativePlatform())return;
  try{
-  const saved=await OmniHubUpdater.getActiveDownload();
+  let saved=await OmniHubUpdater.getActiveDownload();
   if(!saved?.active)return;
+  // Recover the narrow crash window between DownloadManager.enqueue() and
+  // persisting its returned ID by retrying the native title-based lookup.
+  for(let attempt=0;!saved.downloadId&&attempt<12;attempt++){
+   await new Promise(resolve=>setTimeout(resolve,750));
+   saved=await OmniHubUpdater.getActiveDownload();
+   if(!saved?.active)return;
+  }
   const version=String(saved.version||'');
   const release={tag_name:'v'+version,assets:[{name:'OmniHub-v'+version+'.apk',browser_download_url:saved.url,digest:saved.sha256}]};
   if(!saved.downloadId){
