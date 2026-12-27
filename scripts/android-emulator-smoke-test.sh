@@ -447,7 +447,7 @@ for attempt in $(seq 1 150); do
   fi
 
   RESUMED="$(timeout --kill-after=2s 8s adb shell dumpsys activity activities 2>/dev/null | grep -E 'mResumedActivity|topResumedActivity' | head -n 2 | tr -d '\r' || true)"
-  if printf '%s\n' "$RESUMED" | grep -Eqi 'packageinstaller|permissioncontroller'; then
+  if printf '%s\n' "$RESUMED" | grep -Eqi 'packageinstaller'; then
     INSTALLER_FOREGROUND=1
     # The published v1.0.8 native plugin verifies the APK before startActivity().
     # A foreground installer plus a matching published digest proves the old
