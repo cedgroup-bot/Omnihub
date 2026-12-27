@@ -207,7 +207,7 @@ for node in root.iter():
     candidate=node
     while candidate is not None:
         if candidate.attrib.get("clickable")=="true" and candidate.attrib.get("enabled","true")=="true":
-            m=re.fullmatch(r"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]",candidate.attrib.get("bounds",""))
+            m=re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]",candidate.attrib.get("bounds",""))
             if m:
                 l,t,r,b=map(int,m.groups())
                 if r>l and b>t: print((l+r)//2,(t+b)//2); raise SystemExit(0)
@@ -248,11 +248,11 @@ for node in root.iter():
     candidate=node
     while candidate is not None:
         if candidate.attrib.get("clickable")=="true" and candidate.attrib.get("enabled","true")=="true":
-            m=re.fullmatch(r"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]",candidate.attrib.get("bounds",""))
+            m=re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]",candidate.attrib.get("bounds",""))
             if m:
                 l,t,r,b=map(int,m.groups()); print((l+r)//2,(t+b)//2); raise SystemExit(0)
         candidate=parents.get(candidate)
-    m=re.fullmatch(r"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]",node.attrib.get("bounds",""))
+    m=re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]",node.attrib.get("bounds",""))
     if m:
         l,t,r,b=map(int,m.groups()); print((l+r)//2,(t+b)//2); raise SystemExit(0)
 raise SystemExit(1)
