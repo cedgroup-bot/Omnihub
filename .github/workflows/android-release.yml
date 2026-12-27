@@ -288,13 +288,29 @@ jobs:
           disable-animations: true
           script: |
             set -e
+            set -euo pipefail
+            PACKAGE="com.omnihub.social"
+            EXPECTED_VERSION="${{ steps.version.outputs.version }}"
+            echo "Installing the currently published APK without wiping emulator data..."
             adb install "${{ runner.temp }}/OmniHub-previous.apk"
-            adb shell dumpsys package com.omnihub.social | grep -E 'versionName=|versionCode='
+            adb shell dumpsys package "$PACKAGE" | grep -E 'versionName=|versionCode='
+            echo "Applying the new APK over the existing installation..."
             adb install -r "OmniHub-v${{ steps.version.outputs.version }}.apk"
-            adb shell monkey -p com.omnihub.social 1
-            sleep 8
-            adb shell dumpsys package com.omnihub.social | grep -E 'versionName=|versionCode='
-            echo "Existing-install upgrade and launch test passed."
+            INSTALLED_INFO="$(adb shell dumpsys package "$PACKAGE" | tr -d '\\r')"
+            printf '%s\\n' "$INSTALLED_INFO" | grep -F "versionName=$EXPECTED_VERSION"
+            echo "Resolving and launching the upgraded app with Activity Manager..."
+            LAUNCHER="$(adb shell cmd package resolve-activity --brief "$PACKAGE" 2>/dev/null | tr -d '\\r' | grep -F "$PACKAGE/" | tail -n 1)"
+            test -n "$LAUNCHER"
+            START_OUTPUT="$(adb shell am start -W -n "$LAUNCHER" 2>&1 | tr -d '\\r')"
+            printf '%s\\n' "$START_OUTPUT"
+            printf '%s\\n' "$START_OUTPUT" | grep -F "Status: ok"
+            sleep 5
+            PID="$(adb shell pidof "$PACKAGE" | tr -d '\\r')"
+            test -n "$PID"
+            RESUMED="$(adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | grep -F "$PACKAGE" | head -n 1 || true)"
+            test -n "$RESUMED"
+            echo "PASS: existing OmniHub installation upgraded in place, version verified, and app remained running (PID $PID)."
+            echo "$RESUMED"
 
       - name: Attest release APK provenance
         uses: actions/attest-build-provenance@v2
