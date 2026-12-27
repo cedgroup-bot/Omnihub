@@ -63,15 +63,25 @@ LAUNCHER="$(adb shell cmd package resolve-activity --brief "$PACKAGE" 2>/dev/nul
 [[ -n "$LAUNCHER" ]] || fail "Could not resolve OmniHub launcher activity."
 
 echo "Launching upgraded OmniHub..."
-START_OUTPUT="$(adb shell am start -W -n "$LAUNCHER" 2>&1 | tr -d '\r')" || fail "Activity Manager could not launch OmniHub."
+START_OUTPUT="$(adb shell am start -W -n "$LAUNCHER" 2>&1 | tr -d '\r' || true)"
 printf '%s\n' "$START_OUTPUT"
-printf '%s\n' "$START_OUTPUT" | grep -Fq "Status: ok" || fail "Android did not report a successful launch."
 
-sleep 5
-PID="$(adb shell pidof "$PACKAGE" 2>/dev/null | tr -d '\r' || true)"
-[[ -n "$PID" ]] || fail "OmniHub process is not running after launch."
-RESUMED="$(adb shell dumpsys activity activities 2>/dev/null | grep -E 'mResumedActivity|topResumedActivity' | grep -F "$PACKAGE" | head -n 1 || true)"
-[[ -n "$RESUMED" ]] || fail "OmniHub launcher activity is not resumed."
+# am start -W can report Status: timeout on slow software-emulated devices
+# even when Android has accepted the launch. Verify the real process and
+# resumed activity independently instead of treating that response as final.
+APP_RUNNING=0
+for attempt in $(seq 1 30); do
+  PID="$(adb shell pidof "$PACKAGE" 2>/dev/null | tr -d '\r' || true)"
+  RESUMED="$(adb shell dumpsys activity activities 2>/dev/null | grep -E 'mResumedActivity|topResumedActivity' | grep -F "$PACKAGE" | head -n 1 || true)"
+  if [[ -n "$PID" && -n "$RESUMED" ]]; then
+    APP_RUNNING=1
+    echo "OmniHub is running and resumed (attempt $attempt/30, PID $PID)."
+    break
+  fi
+  echo "Waiting for OmniHub process/activity (attempt $attempt/30)..."
+  sleep 3
+done
+[[ "$APP_RUNNING" -eq 1 ]] || fail "OmniHub did not reach a running, resumed state after launch. Start output: $START_OUTPUT"
 
 echo "PASS: Existing OmniHub installation upgraded in place, version $EXPECTED_VERSION verified, and app remained running (PID $PID)."
 echo "$RESUMED"
