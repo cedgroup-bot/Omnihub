@@ -39,7 +39,7 @@ require("expectedSha256" in install_body,
 require("signingCertificateSha256" in java and "getLongVersionCode()" in java,
         "verification checks installed signing identity and monotonic versionCode")
 
-calls = re.findall(r"OmniHubUpdater\\.installApk\\(\\{([^}]*)\\}\\)", js)
+calls = re.findall(r"OmniHubUpdater\.installApk\(\{([^}]*)\}\)", js)
 require(len(calls) == 2, "both normal and permission-retry installer paths are present")
 require(all("expectedSha256:asset.digest" in call and
             "expectedPackageName:'com.omnihub.social'" in call and
