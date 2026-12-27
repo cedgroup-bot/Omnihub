@@ -46,6 +46,9 @@ require("readDownloadId(PluginCall call)" in java and
         "raw instanceof Number" in java and
         "Long.toString(id)" in java,
         "native bridge preserves DownloadManager IDs as decimal strings and accepts numeric/string input")
+require('call.getLong("downloadId"' not in java and
+        java.count("readDownloadId(call)") == 4,
+        "all four native download-ID entry points use the same bridge-safe parser")
 require("const downloadId=String(started?.downloadId??'');" in js and
         "^[1-9][0-9]*$" in js,
         "JavaScript validates and preserves the native download ID before polling")
