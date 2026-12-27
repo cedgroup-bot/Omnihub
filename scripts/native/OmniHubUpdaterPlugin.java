@@ -77,6 +77,28 @@ public class OmniHubUpdaterPlugin extends Plugin {
             result.put("active", false);
             return result;
         }
+        String targetVersion = prefs.getString("version", "");
+        if (targetVersion.matches("^[0-9]+\\.[0-9]+\\.[0-9]+$")) {
+            try {
+                int flags = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P
+                    ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
+                PackageInfo installed = getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), flags);
+                String[] target = targetVersion.split("\\.");
+                String[] current = installed.versionName.split("\\.");
+                int comparison = 0;
+                for (int i = 0; i < 3; i++) {
+                    int a = Integer.parseInt(target[i]), b = Integer.parseInt(current[i]);
+                    if (a != b) { comparison = a > b ? 1 : -1; break; }
+                }
+                if (comparison <= 0) {
+                    clearSavedUpdate();
+                    result.put("active", false);
+                    result.put("installed", true);
+                    result.put("installedVersion", installed.versionName);
+                    return result;
+                }
+            } catch (Exception ignored) { }
+        }
         result.put("active", true);
         result.put("downloadId", id);
         result.put("url", prefs.getString("url", ""));
@@ -235,10 +257,13 @@ public class OmniHubUpdaterPlugin extends Plugin {
             String savedFile = updatePrefs().getString("fileName", "");
             if (savedFile != null && !savedFile.isEmpty()) {
                 com.getcapacitor.JSObject existing = activeUpdateResult();
-                String existingId = existing.getString("downloadId", "");
-                String existingStatus = existing.getString("status", "");
-                if (existingId != null && !existingId.isEmpty() &&
-                        !("failed".equals(existingStatus) || "missing".equals(existingStatus))) {
+                String existingId = existing.optString("downloadId", "");
+                String existingStatus = existing.optString("status", "");
+                if ("recovering".equals(existingStatus) || (existingId == null || existingId.isEmpty())) {
+                    call.reject("An update is being recovered by Android. Relaunch the updater instead of starting another download.");
+                    return;
+                }
+                if (!("failed".equals(existingStatus) || "missing".equals(existingStatus))) {
                     com.getcapacitor.JSObject reused = new com.getcapacitor.JSObject();
                     reused.put("downloadId", existingId);
                     reused.put("reused", true);
