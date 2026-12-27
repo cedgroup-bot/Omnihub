@@ -43,7 +43,7 @@ jobs:
           import re
           path = Path("android/app/build.gradle")
           source = path.read_text()
-          match = re.search(r"defaultConfig\\s*\\{", source)
+          match = re.search(r"defaultConfig\s*\{", source)
           if not match:
               raise SystemExit("Could not find Android defaultConfig block.")
           opening = source.find("{", match.start())
@@ -60,9 +60,9 @@ jobs:
           if closing is None:
               raise SystemExit("Android defaultConfig block is unbalanced.")
           block = source[opening + 1:closing]
-          block = re.sub(r"(?m)^\\s*versionCode\\s+[^\\n]+\\n?", "", block)
-          block = re.sub(r'(?m)^\\s*versionName\\s+[^\\n]+\\n?', "", block)
-          block = "\\n    versionCode 108\\n    versionName \\"1.0.8\\"\\n" + block
+          block = re.sub(r"(?m)^\s*versionCode\s+[^\n]+\n?", "", block)
+          block = re.sub(r'(?m)^\s*versionName\s+[^\n]+\n?', "", block)
+          block = "\n    versionCode 108\n    versionName \"1.0.8\"\n" + block
           path.write_text(source[:opening + 1] + block + source[closing:])
           print("Debug APK package version is now 1.0.8 (versionCode 108).")
           PY
