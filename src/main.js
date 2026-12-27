@@ -47,19 +47,22 @@ async function installLatestUpdate(release){
   await OmniHubUpdater.verifyDownload({downloadId,expectedSha256:asset.digest,expectedPackageName:'com.omnihub.social',expectedVersion:version});
   S.updateProgress={status:'Verified. Opening Android installation confirmation…',percent:100,downloadedBytes:finalStatus.downloadedBytes,totalBytes:finalStatus.totalBytes,indeterminate:false};render();
   const installResult=await OmniHubUpdater.installApk({downloadId,expectedSha256:asset.digest,expectedPackageName:'com.omnihub.social',expectedVersion:version});
-  S.updateProgress=null;
   if(installResult?.needsPermission){
+   S.updateProgress={status:'Waiting for Android install permission…',percent:100,indeterminate:false};render();
    openModal('Allow OmniHub to install updates','<p class="sub">Android opened the system setting for OmniHub. Enable “Allow from this source”, return to OmniHub, then tap Continue. Android will still ask you to confirm each update.</p>',async()=>{
     try{
      const next=await OmniHubUpdater.installApk({downloadId,expectedSha256:asset.digest,expectedPackageName:'com.omnihub.social',expectedVersion:version});
      if(next?.needsPermission)notify('Enable “Allow from this source” to continue.');
-     else notify('Android installation confirmation opened.');
+     else{S.updateProgress=null;notify('Android installation confirmation opened.');}
     }catch(retryError){
+     try{await OmniHubUpdater.cancelDownload({downloadId});}catch(cleanupError){console.warn('Could not clean up permission-retry download',cleanupError);}
+     S.updateProgress=null;
      openModal('Installation could not be opened','<p class="sub">'+esc(retryError?.message||'Android could not open the installer.')+'</p><p class="update-hint">Your current OmniHub installation is unchanged. Check the install permission and try the update again.</p>',()=>installLatestUpdate(release),'Retry');
     }
    },'Continue');
    return;
   }
+  S.updateProgress=null;
   notify('APK verified. Complete the update in Android’s installer.');
  }catch(error){
   if(activeDownloadId){try{await OmniHubUpdater.cancelDownload({downloadId:activeDownloadId});}catch(cleanupError){console.warn('Could not clean up failed update download',cleanupError);}}
