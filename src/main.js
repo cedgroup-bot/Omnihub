@@ -6,7 +6,7 @@ const seedPosts=[{id:1,user:'maya',text:'Golden hour, slow mornings, and a littl
 const seedChats=[{id:'maya',type:'dm',name:'Maya Santos',user:'maya',last:'That sounds amazing ✨',time:'now',unread:2},{id:'leo',type:'dm',name:'Leo Cruz',user:'leo',last:'Sent you a photo',time:'12m'},{id:'friends',type:'group',name:'Weekend Crew',last:'Nina: See you there!',time:'1h',members:8,icon:'✦'},{id:'announcements',type:'channel',name:'OmniHub Updates',last:'Welcome to the community!',time:'2h',members:1280,icon:'◈'},{id:'design',type:'group',name:'Design Society',last:'Kai: New inspiration drop',time:'4h',members:246,icon:'✧'}];
 const read=(k,d)=>{try{return JSON.parse(localStorage.getItem('oh_'+k))??d}catch{return d}},save=(k,v)=>localStorage.setItem('oh_'+k,JSON.stringify(v));
 let S={tab:'feed',posts:read('posts',seedPosts),chats:read('chats',seedChats),messages:read('messages',{}),likes:read('likes',[]),reposts:read('reposts',[]),follows:read('follows',[]),activeChat:null,profile:null,profileTab:'posts',profiles:read('profiles',{}),editAvatar:'',editBanner:'',stories:read('stories',[]).filter(x=>Date.now()-x.created<86400000),comments:read('comments',{}),storyImage:'',viewStory:null,modal:null,toast:'',filter:'all',chatSearch:'',searchQuery:''};
-const APP_VERSION=import.meta.env.VITE_APP_VERSION||'1.0.6';
+const APP_VERSION=import.meta.env.VITE_APP_VERSION||'1.0.8';
 const UPDATE_API='https://api.github.com/repos/cedgroup-bot/Omnihub/releases/latest';
 let latestRelease=null,updateCheckError='';
 const compareVersions=(a,b)=>{const x=String(a).replace(/^v/i,'').split('.').map(Number),y=String(b).replace(/^v/i,'').split('.').map(Number);for(let i=0;i<3;i++){if((x[i]||0)>(y[i]||0))return 1;if((x[i]||0)<(y[i]||0))return -1}return 0};
