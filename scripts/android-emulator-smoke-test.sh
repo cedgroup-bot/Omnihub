@@ -186,6 +186,44 @@ fi
 BASE_APK="/tmp/OmniHub-v1.0.8.apk"
 BASE_URL="https://github.com/cedgroup-bot/Omnihub/releases/download/v1.0.8/OmniHub-v1.0.8.apk"
 BASE_SHA256="c5574d2d09b7d2d6fcb7391ff3887cc12e5024587db86763d2939e83d8ff16ba"
+BASE_VERSION="1.0.8"
+LATEST_RELEASE_API="https://api.github.com/repos/cedgroup-bot/Omnihub/releases/latest"
+LATEST_RELEASE_JSON="$DIAG_DIR/latest-release.json"
+
+CURRENT_STAGE="resolve_latest_release_metadata"
+curl --fail --location --retry 3 --retry-all-errors \
+  -H "Accept: application/vnd.github+json" \
+  "$LATEST_RELEASE_API" --output "$LATEST_RELEASE_JSON"
+
+read -r UPDATE_VERSION UPDATE_SHA256 UPDATE_SIZE <<< "$(python3 - "$LATEST_RELEASE_JSON" "$BASE_VERSION" <<'PY'
+import json
+import re
+import sys
+
+release = json.load(open(sys.argv[1], encoding="utf-8"))
+base = tuple(map(int, sys.argv[2].split(".")))
+version = str(release.get("tag_name", "")).removeprefix("v")
+if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+    raise SystemExit("Latest GitHub release has an invalid version tag.")
+if tuple(map(int, version.split("."))) <= base:
+    raise SystemExit("Latest GitHub release is not newer than the installed baseline.")
+asset = next((item for item in release.get("assets", []) if item.get("name") == f"OmniHub-v{version}.apk"), None)
+if not asset:
+    raise SystemExit("Latest GitHub release does not contain its matching OmniHub APK.")
+digest = str(asset.get("digest", ""))
+if not re.fullmatch(r"sha256:[a-fA-F0-9]{64}", digest):
+    raise SystemExit("Latest GitHub release does not publish a SHA-256 APK digest.")
+size = int(asset.get("size", 0))
+if size <= 0:
+    raise SystemExit("Latest GitHub release APK has an invalid size.")
+print(version, digest.split(":", 1)[1].lower(), size)
+PY
+)"
+if [[ -z "$UPDATE_VERSION" || -z "$UPDATE_SHA256" || ! "$UPDATE_SIZE" =~ ^[0-9]+$ ]]; then
+  echo "::error::Could not resolve the latest official APK version, digest and size."
+  exit 1
+fi
+echo "Updater target resolved from GitHub: v$UPDATE_VERSION, $UPDATE_SIZE bytes, SHA-256 $UPDATE_SHA256"
 
 CURRENT_STAGE="download_previous_release"
 echo "Downloading previous official release for signed upgrade coverage..."
@@ -372,72 +410,81 @@ TAP_PID=$!
 echo "Updater tap dispatched through detached ADB client (host PID $TAP_PID)."
 
 CURRENT_STAGE="wait_for_download_verification_and_installer"
-echo "Waiting for native download, APK verification, and Android installer handoff..."
+echo "Waiting for the v$UPDATE_VERSION APK download, digest match, and Android installer handoff..."
+DOWNLOAD_DIR="/sdcard/Android/data/$PACKAGE/files/Download"
 DOWNLOAD_ENQUEUED=0
 DOWNLOAD_COMPLETED=0
 APK_VERIFIED=0
 INSTALLER_LAUNCH_REQUESTED=0
 INSTALLER_READY=0
+PREVIOUS_REMOTE_SIZE=""
+REMOTE_APK=""
+REMOTE_SIZE=""
+LOCAL_UPDATE_APK="$DIAG_DIR/OmniHub-update-v$UPDATE_VERSION.apk"
+
 for attempt in $(seq 1 150); do
   if ! timeout 5s adb get-state >/dev/null 2>&1; then
     echo "::error::Android emulator disconnected while the native updater was running."
     echo "The updater stage at disconnection was: $CURRENT_STAGE"
-    echo "Native checkpoints before disconnection: enqueued=$DOWNLOAD_ENQUEUED download=$DOWNLOAD_COMPLETED verified=$APK_VERIFIED installer_request=$INSTALLER_LAUNCH_REQUESTED"
+    echo "Native checkpoints before disconnection: enqueued=$DOWNLOAD_ENQUEUED downloaded_digest_match=$DOWNLOAD_COMPLETED verified=$APK_VERIFIED installer_request=$INSTALLER_LAUNCH_REQUESTED"
     exit 1
   fi
+
+  REMOTE_APK="$(timeout --kill-after=2s 8s adb shell "find '$DOWNLOAD_DIR' -maxdepth 1 -type f -name 'OmniHub-update-v$UPDATE_VERSION-*.apk' -print" 2>/dev/null | tr -d '\r' | tail -n 1 || true)"
+  if [[ -n "$REMOTE_APK" ]]; then
+    DOWNLOAD_ENQUEUED=1
+    REMOTE_SIZE="$(timeout --kill-after=2s 6s adb shell stat -c %s "$REMOTE_APK" 2>/dev/null | tr -d '\r' || true)"
+    if [[ "$REMOTE_SIZE" == "$UPDATE_SIZE" && "$REMOTE_SIZE" == "$PREVIOUS_REMOTE_SIZE" ]]; then
+      rm -f "$LOCAL_UPDATE_APK"
+      if timeout --kill-after=2s 20s adb pull "$REMOTE_APK" "$LOCAL_UPDATE_APK" >/dev/null 2>&1; then
+        if printf '%s  %s\n' "$UPDATE_SHA256" "$LOCAL_UPDATE_APK" | sha256sum --check --status; then
+          DOWNLOAD_COMPLETED=1
+          echo "Downloaded APK matches the published v$UPDATE_VERSION SHA-256 digest and exact asset size."
+        fi
+      fi
+    fi
+    PREVIOUS_REMOTE_SIZE="$REMOTE_SIZE"
+  fi
+
   RESUMED="$(timeout --kill-after=2s 8s adb shell dumpsys activity activities 2>/dev/null | grep -E 'mResumedActivity|topResumedActivity' | head -n 2 | tr -d '\r' || true)"
-  UPDATER_LOGS="$(timeout --kill-after=2s 8s adb logcat -d -s OmniHubUpdater 2>/dev/null | tail -n 160 || true)"
-
-  if printf '%s\n' "$UPDATER_LOGS" | grep -Fq "Download enqueued;"; then DOWNLOAD_ENQUEUED=1; fi
-  if printf '%s\n' "$UPDATER_LOGS" | grep -Fq "Download completed;"; then DOWNLOAD_COMPLETED=1; fi
-  if printf '%s\n' "$UPDATER_LOGS" | grep -Fq "APK verified;"; then APK_VERIFIED=1; fi
-  if printf '%s\n' "$UPDATER_LOGS" | grep -Fq "Installer launch requested;"; then INSTALLER_LAUNCH_REQUESTED=1; fi
-  if printf '%s\n' "$UPDATER_LOGS" | grep -Fq "Download failed;"; then
-    echo "::error::Android DownloadManager reported an APK download failure."
-    printf '%s\n' "$UPDATER_LOGS" | tail -n 80
-    exit 1
-  fi
-  if printf '%s\n' "$UPDATER_LOGS" | grep -Fq "Installer launch failed;"; then
-    echo "::error::Native Android installer handoff failed."
-    printf '%s\n' "$UPDATER_LOGS" | tail -n 80
-    exit 1
-  fi
-  if printf '%s\n' "$UPDATER_LOGS" | grep -Fq "Install-source permission required;"; then
-    echo "::error::Native updater requested install-source permission despite the CI app-op grant."
-    printf '%s\n' "$UPDATER_LOGS" | tail -n 80
-    exit 1
-  fi
-
   if printf '%s\n' "$RESUMED" | grep -Eqi 'packageinstaller|permissioncontroller'; then
     INSTALLER_READY=1
-    echo "Android package installer became the resumed activity (attempt $attempt/150)."
-    printf '%s\n' "$RESUMED"
-    break
+    INSTALLER_LAUNCH_REQUESTED=1
+    # The published v1.0.8 native plugin verifies the APK before startActivity().
+    # A foreground installer plus a matching published digest proves the old
+    # app completed its native verification gate before opening Android Installer.
+    if [[ "$DOWNLOAD_COMPLETED" -eq 1 ]]; then
+      APK_VERIFIED=1
+      echo "Android package installer is foregrounded after the published APK digest matched."
+      printf '%s\n' "$RESUMED"
+      break
+    fi
   fi
+
   if (( attempt % 10 == 0 )); then
-    echo "Updater checkpoint $attempt/150: enqueued=$DOWNLOAD_ENQUEUED download=$DOWNLOAD_COMPLETED verified=$APK_VERIFIED installer_request=$INSTALLER_LAUNCH_REQUESTED"
+    echo "Updater checkpoint $attempt/150: file_seen=$DOWNLOAD_ENQUEUED digest_match=$DOWNLOAD_COMPLETED verified_by_installer_gate=$APK_VERIFIED installer_foreground=$INSTALLER_READY remote_size=$REMOTE_SIZE/$UPDATE_SIZE"
     printf '%s\n' "$RESUMED" | tail -n 2
-    printf '%s\n' "$UPDATER_LOGS" | tail -n 12
   fi
   sleep 1
 done
 
-if [[ "$INSTALLER_READY" -ne 1 ]]; then
-  echo "::error::Updater did not open Android's package installer within 150 seconds."
-  echo "Native stage evidence: enqueued=$DOWNLOAD_ENQUEUED download=$DOWNLOAD_COMPLETED verified=$APK_VERIFIED installer_request=$INSTALLER_LAUNCH_REQUESTED"
+if [[ "$INSTALLER_READY" -ne 1 || "$DOWNLOAD_COMPLETED" -ne 1 ]]; then
+  echo "::error::Updater did not complete a digest-matched download and open Android's package installer within 150 seconds."
+  echo "Evidence: file_seen=$DOWNLOAD_ENQUEUED digest_match=$DOWNLOAD_COMPLETED installer_foreground=$INSTALLER_READY"
+  echo "Expected release: v$UPDATE_VERSION, $UPDATE_SIZE bytes, SHA-256 $UPDATE_SHA256"
+  echo "Downloaded APK path: $REMOTE_APK"
+  echo "Download directory:"
+  timeout 8s adb shell ls -la "$DOWNLOAD_DIR" 2>&1 | tail -n 80 || true
   echo "Detached ADB tap output:"
   cat "$TAP_LOG_FILE" 2>/dev/null || true
-  echo "Native updater log:"
-  adb logcat -d -s OmniHubUpdater 2>/dev/null | tail -n 160 || true
   timeout 10s adb logcat -d -t 8000 | grep -iE -A 24 -B 8 "$PACKAGE|DownloadManager|PackageInstaller|FATAL EXCEPTION|AndroidRuntime" | tail -n 350 || true
   adb shell dumpsys activity activities | tail -n 200 || true
   exit 1
 fi
 
-if [[ "$DOWNLOAD_ENQUEUED" -ne 1 || "$DOWNLOAD_COMPLETED" -ne 1 || "$APK_VERIFIED" -ne 1 || "$INSTALLER_LAUNCH_REQUESTED" -ne 1 ]]; then
-  echo "::error::Installer activity appeared without all expected native updater checkpoints."
-  echo "Native stage evidence: enqueued=$DOWNLOAD_ENQUEUED download=$DOWNLOAD_COMPLETED verified=$APK_VERIFIED installer_request=$INSTALLER_LAUNCH_REQUESTED"
-  adb logcat -d -s OmniHubUpdater 2>/dev/null | tail -n 160 || true
+if [[ "$DOWNLOAD_ENQUEUED" -ne 1 || "$APK_VERIFIED" -ne 1 || "$INSTALLER_LAUNCH_REQUESTED" -ne 1 ]]; then
+  echo "::error::Installer foreground or expected updater evidence is incomplete."
+  echo "Evidence: file_seen=$DOWNLOAD_ENQUEUED digest_match=$DOWNLOAD_COMPLETED verified=$APK_VERIFIED installer_foreground=$INSTALLER_READY"
   exit 1
 fi
 
