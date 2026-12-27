@@ -49,6 +49,7 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         env:
           ANDROID_I_WANT_MY_TCG: "yes"
+          WORKSPACE: ${{ github.workspace }}
         with:
           api-level: 35
           arch: x86_64
@@ -56,7 +57,11 @@ jobs:
           disable-animations: true
           script: |
             set -euo pipefail
-            WORKSPACE="${GITHUB_WORKSPACE:-$PWD}"
+            WORKSPACE="${WORKSPACE:-${GITHUB_WORKSPACE:-}}" 
+            if [ -z "$WORKSPACE" ] || [ ! -d "$WORKSPACE/android" ]; then
+              echo "::error::GitHub workspace is missing or Android project directory was not found: $WORKSPACE"
+              exit 1
+            fi
             echo "Workspace: $WORKSPACE"
             echo "APK output directory:"
             ls -la "$WORKSPACE/android/app/build/outputs/apk" || true
