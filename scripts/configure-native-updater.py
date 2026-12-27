@@ -11,7 +11,7 @@ if not manifest.is_file():
 xml = manifest.read_text()
 permission = '    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />'
 if "android.permission.REQUEST_INSTALL_PACKAGES" not in xml:
-    xml = xml.replace("<application", permission + "\\n    <application", 1)
+    xml = xml.replace("<application", permission + "\n    <application", 1)
 
 provider = """        <provider
             android:name="androidx.core.content.FileProvider"
@@ -54,10 +54,10 @@ if "OmniHubUpdaterPlugin.class" not in activity_text:
     if marker not in activity_text:
         raise SystemExit("Capacitor MainActivity class declaration changed; refusing unsafe patch.")
     activity_text = activity_text.replace(marker,
-        marker + "\\n    @Override\\n"
-        "    public void onCreate(android.os.Bundle savedInstanceState) {\\n"
-        "        registerPlugin(OmniHubUpdaterPlugin.class);\\n"
-        "        super.onCreate(savedInstanceState);\\n"
+        marker + "\n    @Override\n"
+        "    public void onCreate(android.os.Bundle savedInstanceState) {\n"
+        "        registerPlugin(OmniHubUpdaterPlugin.class);\n"
+        "        super.onCreate(savedInstanceState);\n"
         "    }")
     activity.write_text(activity_text)
 
