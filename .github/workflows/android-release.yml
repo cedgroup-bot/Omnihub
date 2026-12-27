@@ -293,12 +293,15 @@ jobs:
           OMNIHUB_NEW_APK: ${{ github.workspace }}/OmniHub-v${{ steps.version.outputs.version }}.apk
         with:
           api-level: 34
-          target: google_apis
+          # OmniHub does not require Google Play services for upgrade verification.
+          # Use the lean AOSP image to avoid Google services initialization/ANRs
+          # observed during software-emulated boot on GitHub-hosted runners.
+          target: default
           arch: x86_64
           profile: pixel_2
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 3072
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 4096 -cores 4
           disable-animations: true
-          emulator-boot-timeout: 900
+          emulator-boot-timeout: 1200
           script: bash "${{ github.workspace }}/scripts/android-release-upgrade-test.sh"
 
       - name: Attest release APK provenance
