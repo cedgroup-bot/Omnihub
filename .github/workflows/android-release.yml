@@ -288,8 +288,7 @@ jobs:
           # Avoid the emulator-runner animation settings command; it can fail with adb Broken pipe on slow QEMU boots.
           disable-animations: false
           script: |
-            set -e
-            set -euo pipefail
+            set -eu
             PACKAGE="com.omnihub.social"
             EXPECTED_VERSION="${{ steps.version.outputs.version }}"
             echo "Installing the currently published APK without wiping emulator data..."
