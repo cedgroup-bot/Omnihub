@@ -61,8 +61,10 @@ require("saveUpdate(\"\", url, fileName, version, sha256, \"enqueuing\")" in jav
         "saveUpdate(Long.toString(id), url, fileName, version, sha256, \"downloading\")" in java,
         "native metadata is committed before enqueue and updated with the returned DownloadManager ID")
 require("An update is being recovered by Android" in java and
-        "reused.put(\"reused\", true)" in java,
-        "native enqueue prevents duplicate downloads while recovering or reuses the existing transfer")
+        "reused.put(\"reused\", true)" in java and
+        "boolean sameRelease" in java and
+        "A different OmniHub update is already active" in java,
+        "native enqueue prevents duplicates and only reuses a transfer for the exact same release")
 require("comparison <= 0" in java and
         "result.put(\"installed\", true)" in java,
         "native startup reconciles saved update metadata against the installed app version")
