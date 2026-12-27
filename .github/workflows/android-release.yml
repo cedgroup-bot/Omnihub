@@ -283,10 +283,14 @@ jobs:
           ANDROID_I_WANT_MY_TCG: "yes"
         with:
           api-level: 35
+          target: google_apis
           arch: x86_64
           profile: pixel_2
-          # Avoid the emulator-runner animation settings command; it can fail with adb Broken pipe on slow QEMU boots.
-          disable-animations: false
+          # Match the known-stable debug emulator configuration on TCG-only hosted runners.
+          # Software GPU, no window/audio/snapshots, and explicit memory reduce boot/runtime instability.
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 3072
+          disable-animations: true
+          emulator-boot-timeout: 900
           script: |
             set -eu
             PACKAGE="com.omnihub.social"
