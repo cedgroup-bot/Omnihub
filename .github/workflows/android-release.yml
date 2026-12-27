@@ -285,7 +285,8 @@ jobs:
           api-level: 35
           arch: x86_64
           profile: pixel_2
-          disable-animations: true
+          # Avoid the emulator-runner animation settings command; it can fail with adb Broken pipe on slow QEMU boots.
+          disable-animations: false
           script: |
             set -e
             set -euo pipefail
