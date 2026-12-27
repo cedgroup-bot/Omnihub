@@ -147,8 +147,10 @@ fi
 # asynchronously: adb shell input can remain blocked while the WebView/native
 # bridge transitions into DownloadManager, but that must not stall the test
 # before we can observe Android's installer handoff.
-tap_x=$((screen_w * 91 / 100))
-tap_y=$((screen_h * 93 / 100))
+# The dialog is centered; tap the primary action in the modal footer, not
+# the bottom navigation/backdrop area (which only dismisses the dialog).
+tap_x=$((screen_w * 78 / 100))
+tap_y=$((screen_h * 76 / 100))
 tap_log="/tmp/omnihub-update-tap.log"
 tap_status="/tmp/omnihub-update-tap.status"
 rm -f "$tap_log" "$tap_status"
