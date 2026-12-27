@@ -293,7 +293,13 @@ jobs:
             EXPECTED_VERSION="${{ steps.version.outputs.version }}"
             echo "Installing the currently published APK without wiping emulator data..."
             adb install "${{ runner.temp }}/OmniHub-previous.apk"
-            adb shell dumpsys package "$PACKAGE" | grep -E 'versionName=|versionCode='
+            PREVIOUS_PATH="$(adb shell pm path "$PACKAGE" 2>/dev/null | tr -d '\\r')"
+            if ! printf '%s\\n' "$PREVIOUS_PATH" | grep -Fq 'package:'; then
+              echo "::error::The previously published APK installed but Android cannot resolve package $PACKAGE."
+              adb shell pm list packages | grep -F "$PACKAGE" || true
+              exit 1
+            fi
+            echo "Previous OmniHub installation confirmed: $PREVIOUS_PATH"
             echo "Applying the new APK over the existing installation..."
             adb install -r "OmniHub-v${{ steps.version.outputs.version }}.apk"
             INSTALLED_INFO="$(adb shell dumpsys package "$PACKAGE" | tr -d '\\r')"
