@@ -210,28 +210,25 @@ fi
 # v1.0.8 automatically checks GitHub after launch. The published v1.0.9
 # release should open the actual update modal; no debug/test build is used.
 echo "Waiting for the signed-release automatic update check..."
-sleep 8
-# Screenshot is diagnostic only; hosted AVDs can stall screencap.
-if timeout 3s adb exec-out screencap -p > "$DIAG_DIR/signed-update-prompt.png" 2>/dev/null; then
-  echo "Captured update prompt screenshot."
-else
-  rm -f "$DIAG_DIR/signed-update-prompt.png"
-  echo "::warning::Screenshot unavailable; continuing with updater verification."
-fi
+sleep 12
 
-screen_size="$(timeout 10s adb shell wm size | sed -n 's/.*: *\([0-9]*\)x\([0-9]*\).*/\1 \2/p' | tail -n 1)"
-read -r screen_w screen_h <<< "$screen_size"
-if [[ -z "$screen_w" || -z "$screen_h" || "$screen_w" -lt 600 || "$screen_h" -lt 1000 ]]; then
-  echo "::error::Unexpected emulator screen size: $screen_size"
-  exit 1
-fi
-
-# The CSS dialog is centered. Target its right-side primary footer button.
-# Keep the ADB input synchronous and bounded; never leave an orphan process.
+# Do not query wm size or capture a screenshot before the tap. Both operations
+# have repeatedly stalled the API-34 hosted AVD even while the app process was
+# alive. The pixel_2 AVD profile boots at 1080x1920 (confirmed in emulator
+# startup diagnostics), so use that deterministic display geometry instead of
+# making a fragile synchronous display-service RPC.
+screen_w=1080
+screen_h=1920
 tap_x=$((screen_w * 80 / 100))
 tap_y=$((screen_h * 70 / 100))
-echo "Tapping update dialog primary action at $tap_x,$tap_y on $screen_w x $screen_h..."
-timeout 15s adb shell input tap "$tap_x" "$tap_y"
+echo "Tapping signed updater primary action at $tap_x,$tap_y using pixel_2 1080x1920 profile..."
+if ! timeout --kill-after=2s 8s adb shell input tap "$tap_x" "$tap_y"; then
+  echo "::error::ADB could not deliver the updater tap within 8 seconds."
+  echo "Collecting bounded device state before failing."
+  timeout 5s adb get-state || true
+  timeout 5s adb shell pidof "$PACKAGE" || true
+  exit 1
+fi
 
 echo "Waiting for Android's real package installer handoff..."
 INSTALLER_READY=0
@@ -241,7 +238,7 @@ for attempt in $(seq 1 120); do
     echo "The failure is an emulator/device loss, not a 150-second updater timeout."
     exit 1
   fi
-  RESUMED="$(adb shell dumpsys activity activities 2>/dev/null | grep -E 'mResumedActivity|topResumedActivity' | head -n 2 | tr -d '\r' || true)"
+  RESUMED="$(timeout --kill-after=2s 6s adb shell dumpsys activity activities 2>/dev/null | grep -E 'mResumedActivity|topResumedActivity' | head -n 2 | tr -d '\r' || true)"
   if printf '%s' "$RESUMED" | grep -Eqi 'packageinstaller|permissioncontroller'; then
     INSTALLER_READY=1
     echo "Android package installer opened after updater download and verification (attempt $attempt)."
@@ -250,7 +247,7 @@ for attempt in $(seq 1 120); do
   fi
   if (( attempt % 10 == 0 )); then
     echo "Updater still processing (attempt $attempt/120)..."
-    adb shell pidof "$PACKAGE" || true
+    timeout --kill-after=2s 5s adb shell pidof "$PACKAGE" || true
   fi
   sleep 1
 done
@@ -263,7 +260,7 @@ if [[ "$INSTALLER_READY" -ne 1 ]]; then
 fi
 
 # Do not confirm installation in CI; verify the old install remains intact.
-INSTALLED_VERSION="$(adb shell dumpsys package "$PACKAGE" | sed -n 's/.*versionName=//p' | head -n 1 | tr -d '\r')"
+INSTALLED_VERSION="$(timeout --kill-after=2s 8s adb shell dumpsys package "$PACKAGE" | sed -n 's/.*versionName=//p' | head -n 1 | tr -d '\r')"
 if [[ "$INSTALLED_VERSION" != "1.0.8" ]]; then
   echo "::error::Unexpected installed version before user confirmation: $INSTALLED_VERSION"
   exit 1
