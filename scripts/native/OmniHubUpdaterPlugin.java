@@ -28,6 +28,22 @@ public class OmniHubUpdaterPlugin extends Plugin {
         return (DownloadManager) getContext().getSystemService(Context.DOWNLOAD_SERVICE);
     }
 
+    // Capacitor transports Java long values through JavaScript's JSON number
+    // representation. Accept both numeric and decimal-string forms so a valid
+    // DownloadManager ID is never silently replaced by PluginCall's -1 default.
+    private long readDownloadId(PluginCall call) {
+        Object raw = call.getData().opt("downloadId");
+        if (raw == null) return -1L;
+        try {
+            long id = raw instanceof Number
+                ? ((Number) raw).longValue()
+                : Long.parseLong(String.valueOf(raw).trim());
+            return id > 0L ? id : -1L;
+        } catch (NumberFormatException e) {
+            return -1L;
+        }
+    }
+
 
     private String signingCertificateSha256(PackageInfo info) throws Exception {
         Signature[] signatures;
@@ -100,7 +116,7 @@ public class OmniHubUpdaterPlugin extends Plugin {
             request.setDestinationInExternalFilesDir(getContext(), Environment.DIRECTORY_DOWNLOADS, fileName);
             long id = manager().enqueue(request);
             com.getcapacitor.JSObject result = new com.getcapacitor.JSObject();
-            result.put("downloadId", id);
+            result.put("downloadId", Long.toString(id));
             call.resolve(result);
         } catch (Exception e) {
             call.reject("Could not start the APK download.", e);
@@ -109,7 +125,7 @@ public class OmniHubUpdaterPlugin extends Plugin {
 
     @PluginMethod
     public void getDownloadStatus(PluginCall call) {
-        long id = call.getLong("downloadId", -1L);
+        long id = readDownloadId(call);
         if (id < 0) { call.reject("Invalid download ID."); return; }
         try (Cursor cursor = manager().query(new DownloadManager.Query().setFilterById(id))) {
             if (cursor == null || !cursor.moveToFirst()) { call.reject("Download not found."); return; }
