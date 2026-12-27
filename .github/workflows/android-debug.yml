@@ -93,15 +93,24 @@ jobs:
       - name: Install and launch on Android emulator
         timeout-minutes: 20
         uses: reactivecircus/android-emulator-runner@v2
-        env:
-          ANDROID_I_WANT_MY_TCG: "yes"
         with:
           api-level: 34
           target: google_apis
           arch: x86_64
           profile: pixel_2
+          cores: 2
+          ram-size: 3072M
+          heap-size: 512M
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 3072
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -no-snapshot-save
           script: bash "${{ github.workspace }}/scripts/android-emulator-smoke-test.sh"
+      - name: Upload Android emulator diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: OmniHub-emulator-diagnostics
+          path: omnihub-emulator-diagnostics/
+          if-no-files-found: warn
+          retention-days: 7
 
 # Keep native updater security regression checks in the debug validation path.
