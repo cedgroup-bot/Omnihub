@@ -114,7 +114,7 @@ fi
 
 # Exercise the real signed-release updater, not the debug-signed APK.
 # v1.0.8 is the previous official release; the app must fetch and verify v1.0.9.
-BASE_APK="\${RUNNER_TEMP:-/tmp}/OmniHub-v1.0.8.apk"
+BASE_APK="/tmp/OmniHub-v1.0.8.apk"
 BASE_URL="https://github.com/cedgroup-bot/Omnihub/releases/download/v1.0.8/OmniHub-v1.0.8.apk"
 BASE_SHA256="c5574d2d09b7d2d6fcb7391ff3887cc12e5024587db86763d2939e83d8ff16ba"
 
@@ -133,7 +133,7 @@ sleep 5
 
 tap_text() {
   local wanted="$1"
-  local xml_file="\${RUNNER_TEMP:-/tmp}/omnihub-window.xml"
+  local xml_file="/tmp/omnihub-window.xml"
   local bounds=""
   for attempt in $(seq 1 25); do
     adb shell uiautomator dump /sdcard/omnihub-window.xml >/dev/null 2>&1 || true
@@ -144,11 +144,17 @@ import sys
 import xml.etree.ElementTree as ET
 root = ET.parse(sys.argv[1]).getroot()
 wanted = sys.argv[2].casefold()
+parents = {child: parent for parent in root.iter() for child in parent}
 for node in root.iter("node"):
     text = (node.attrib.get("text", "") + " " + node.attrib.get("content-desc", "")).strip()
-    if wanted in text.casefold() and node.attrib.get("clickable") == "true":
-        print(node.attrib.get("bounds", ""))
-        break
+    if wanted not in text.casefold():
+        continue
+    candidate = node
+    while candidate is not None:
+        if candidate.attrib.get("clickable") == "true":
+            print(candidate.attrib.get("bounds", ""))
+            raise SystemExit(0)
+        candidate = parents.get(candidate)
 PY
 )"
     fi
@@ -204,5 +210,5 @@ if [[ "$INSTALLED_VERSION" != "1.0.8" ]]; then
 fi
 
 echo "SUCCESS: signed v1.0.8 performed in-app v1.0.9 download, native verification, and Android installer handoff. User confirmation was intentionally not automated."
-
 echo "SUCCESS: OmniHub installed, launched, and remained in the foreground on Android API 34."
+
