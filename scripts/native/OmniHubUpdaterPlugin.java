@@ -77,6 +77,14 @@ public class OmniHubUpdaterPlugin extends Plugin {
     public void startDownload(PluginCall call) {
         String url = call.getString("url");
         String fileName = call.getString("fileName", "OmniHub-update.apk");
+        // DownloadManager accepts a caller-supplied destination name. Restrict it to a
+        // single harmless filename so path separators and traversal segments cannot
+        // escape the app-specific Download directory.
+        if (fileName == null || !fileName.matches("^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$") ||
+                ".".equals(fileName) || "..".equals(fileName)) {
+            call.reject("Invalid update APK filename.");
+            return;
+        }
         if (url == null || !url.matches("^https://github\\.com/cedgroup-bot/Omnihub/releases/download/v[0-9]+\\.[0-9]+\\.[0-9]+/OmniHub-v[0-9]+\\.[0-9]+\\.[0-9]+\\.apk$")) {
             call.reject("Only official OmniHub release APKs can be downloaded.");
             return;
