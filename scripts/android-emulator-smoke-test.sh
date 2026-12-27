@@ -225,9 +225,12 @@ sleep 12
 # making a fragile synchronous display-service RPC.
 screen_w=1080
 screen_h=1920
-tap_x=$((screen_w * 80 / 100))
-tap_y=$((screen_h * 70 / 100))
-echo "Dispatching signed updater primary action at $tap_x,$tap_y using pixel_2 1080x1920 profile..."
+# The signed v1.0.8 update modal places its primary CTA in the lower-right
+# action row. The previous 80%/70% tap landed in the explanatory text panel,
+# so it never invoked the download. Target the center of "Download & install".
+tap_x=$((screen_w * 61 / 100))
+tap_y=$((screen_h * 77 / 100))
+echo "Dispatching signed updater Download & install action at $tap_x,$tap_y using pixel_2 1080x1920 profile..."
 # Android's input tap waits for the target UI thread to finish processing the
 # event. On a busy Capacitor WebView, the event can be injected while the
 # synchronous ADB shell remains blocked. Detach the ADB client on the runner,
