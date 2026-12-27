@@ -211,7 +211,13 @@ fi
 # release should open the actual update modal; no debug/test build is used.
 echo "Waiting for the signed-release automatic update check..."
 sleep 8
-timeout 10s adb exec-out screencap -p > "$DIAG_DIR/signed-update-prompt.png"
+# Screenshot is diagnostic only; hosted AVDs can stall screencap.
+if timeout 3s adb exec-out screencap -p > "$DIAG_DIR/signed-update-prompt.png" 2>/dev/null; then
+  echo "Captured update prompt screenshot."
+else
+  rm -f "$DIAG_DIR/signed-update-prompt.png"
+  echo "::warning::Screenshot unavailable; continuing with updater verification."
+fi
 
 screen_size="$(timeout 10s adb shell wm size | sed -n 's/.*: *\([0-9]*\)x\([0-9]*\).*/\1 \2/p' | tail -n 1)"
 read -r screen_w screen_h <<< "$screen_size"
