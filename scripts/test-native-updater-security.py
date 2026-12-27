@@ -11,10 +11,6 @@ def require(condition, message):
         raise SystemExit("FAIL: " + message)
     print("PASS: " + message)
 
-install_match = re.search(
-    r"public void installApk\\(PluginCall call\\)\\s*\\{(?P<body>.*?)(?=\\n    \\n    \\})",
-    java, re.S
-)
 # Bound the method using the next class-level closing brace; this also ensures
 # the assertion is against installApk rather than verifyDownload.
 start = java.find("public void installApk(PluginCall call)")
