@@ -44,6 +44,28 @@ require("signingCertificateSha256" in java and "getLongVersionCode()" in java,
 cancel_start = java.find("public void cancelDownload(PluginCall call)")
 require(cancel_start >= 0 and "manager().remove(id)" in java[cancel_start:],
         "native cancelDownload removes failed or timed-out DownloadManager jobs")
+require("private static final String PREFS = \"omnihub_native_updater\"" in java and
+        "getSharedPreferences(PREFS, Context.MODE_PRIVATE)" in java and
+        ".commit()" in java,
+        "native updater metadata is synchronously persisted outside WebView memory")
+require("getActiveDownload(PluginCall call)" in java and
+        "activeUpdateResult()" in java and
+        "COLUMN_TITLE" in java and
+        "putString(\"downloadId\", id)" in java,
+        "native recovery reconnects a persisted ID or discovers an enqueue interrupted before ID persistence")
+require("setUpdatePhase(PluginCall call)" in java and
+        "clearActiveDownload(PluginCall call)" in java and
+        "installer_launched" in java,
+        "native updater exposes persisted lifecycle and metadata-only cleanup APIs")
+require("saveUpdate(\"\", url, fileName, version, sha256, \"enqueuing\")" in java and
+        "saveUpdate(Long.toString(id), url, fileName, version, sha256, \"downloading\")" in java,
+        "native metadata is committed before enqueue and updated with the returned DownloadManager ID")
+require("An update is being recovered by Android" in java and
+        "reused.put(\"reused\", true)" in java,
+        "native enqueue prevents duplicate downloads while recovering or reuses the existing transfer")
+require("comparison <= 0" in java and
+        "result.put(\"installed\", true)" in java,
+        "native startup reconciles saved update metadata against the installed app version")
 require("readDownloadId(PluginCall call)" in java and
         "raw instanceof Number" in java and
         "Long.toString(id)" in java,
@@ -54,13 +76,19 @@ require('call.getLong("downloadId"' not in java and
 require("const downloadId=String(started?.downloadId??'');" in js and
         "^[1-9][0-9]*$" in js,
         "JavaScript validates and preserves the native download ID before polling")
-require("let activeDownloadId=null;" in js and
-        "OmniHubUpdater.cancelDownload({downloadId:activeDownloadId})" in js,
-        "JavaScript cleans up the native download when the update flow fails")
+require("OmniHubUpdater.getActiveDownload()" in js and
+        "async function recoverSavedUpdate()" in js and
+        "continueSavedUpdate(saved,release)" in js,
+        "JavaScript recovers the native saved download automatically after app relaunch")
+require("deadline=Date.now()+15*60*1000" not in js and
+        "OmniHubUpdater.cancelDownload({downloadId:activeDownloadId})" not in js,
+        "download timeout and generic errors never delete a valid native transfer")
+require("OmniHubUpdater.setUpdatePhase({downloadId,phase})" in js and
+        "Your downloaded APK is preserved" in js,
+        "JavaScript persists updater lifecycle phases and preserves completed APKs for installer retry")
 require("document.visibilityState==='hidden'" in js and
-        "document.addEventListener('visibilitychange',onVisible)" in js and
-        "deadline=Date.now()+15*60*1000" in js,
-        "backgrounded WebView time does not consume the active updater download timeout")
+        "document.addEventListener('visibilitychange',onVisible)" in js,
+        "backgrounded WebView waits for foreground recovery without timing out the Android transfer")
 
 start_download = java[java.find("public void startDownload(PluginCall call)"):java.find("@PluginMethod", java.find("public void startDownload(PluginCall call)") + 1)]
 require("Invalid update APK filename." in start_download and
