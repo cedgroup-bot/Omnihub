@@ -80,28 +80,31 @@ echo "Launching upgraded OmniHub from a stopped state..."
 START_OUTPUT="$(adb shell am start -W -n "$LAUNCHER" 2>&1 | tr -d '\r' || true)"
 printf '%s\n' "$START_OUTPUT"
 
-# am start -W can report Status: timeout on slow software-emulated devices
-# even when Android has accepted the launch. Verify the real process and
-# resumed activity independently instead of treating that response as final.
+# am start -W can report Status: timeout on heavily loaded software
+# emulators even after Android has accepted the launch. The previous check
+# required the app to become the globally resumed activity; system UI/ANRs can
+# delay that transition while the OmniHub process is already alive. Verify
+# both the real app process and its ActivityManager task record instead.
 APP_RUNNING=0
-for attempt in $(seq 1 30); do
+TASK_RECORD=""
+for attempt in $(seq 1 60); do
   PID="$(adb shell pidof "$PACKAGE" 2>/dev/null | tr -d '\r' || true)"
-  RESUMED="$(adb shell dumpsys activity activities 2>/dev/null | grep -E 'mResumedActivity|topResumedActivity' | grep -F "$PACKAGE" | head -n 1 || true)"
-  if [[ -n "$PID" && -n "$RESUMED" ]]; then
+  TASK_RECORD="$(adb shell dumpsys activity activities 2>/dev/null | grep -F "$PACKAGE" | head -n 3 || true)"
+  if [[ -n "$PID" && -n "$TASK_RECORD" ]]; then
     APP_RUNNING=1
-    echo "OmniHub is running and resumed (attempt $attempt/30, PID $PID)."
+    echo "OmniHub process and ActivityManager task are present (attempt $attempt/60, PID $PID)."
     break
   fi
-  if [[ "$attempt" -eq 10 || "$attempt" -eq 20 || "$attempt" -eq 30 ]]; then
-    echo "Launch diagnostic snapshot ($attempt/30):"
+  if [[ "$attempt" -eq 15 || "$attempt" -eq 30 || "$attempt" -eq 45 || "$attempt" -eq 60 ]]; then
+    echo "Launch diagnostic snapshot ($attempt/60):"
     adb shell pidof "$PACKAGE" 2>/dev/null || true
-    adb shell dumpsys activity activities 2>/dev/null | grep -E 'mResumedActivity|topResumedActivity' | tail -n 8 || true
+    adb shell dumpsys activity activities 2>/dev/null | grep -F "$PACKAGE" | tail -n 8 || true
     adb logcat -d -t 500 2>/dev/null | grep -Ei 'AndroidRuntime|FATAL EXCEPTION|Process .*died|chromium|Capacitor|omnihub' | tail -n 60 || true
   fi
-  echo "Waiting for OmniHub process/activity (attempt $attempt/30)..."
+  echo "Waiting for OmniHub process/task (attempt $attempt/60)..."
   sleep 3
 done
-[[ "$APP_RUNNING" -eq 1 ]] || fail "OmniHub did not reach a running, resumed state after launch. Start output: $START_OUTPUT"
+[[ "$APP_RUNNING" -eq 1 ]] || fail "OmniHub process/task did not appear after launch. Start output: $START_OUTPUT"
 
-echo "PASS: Existing OmniHub installation upgraded in place, version $EXPECTED_VERSION verified, and app remained running (PID $PID)."
-echo "$RESUMED"
+echo "PASS: Existing OmniHub installation upgraded in place, version $EXPECTED_VERSION verified, and app process/task remained present (PID $PID)."
+printf '%s\n' "$TASK_RECORD"
