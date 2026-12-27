@@ -402,6 +402,35 @@ if [[ ! "$tap_x" =~ ^[0-9]+$ || ! "$tap_y" =~ ^[0-9]+$ ]]; then
   exit 1
 fi
 
+# Capture transport and host-process evidence on both sides of the real updater tap.
+# The emulator is owned by android-emulator-runner, so this script is not its
+# parent and cannot truthfully collect wait(2)'s exit status. Record that limit.
+capture_tap_boundary() {
+  local label="$1"
+  local output="$DIAG_DIR/adb-$label.txt"
+  {
+    echo "timestamp=$(date -Is)"
+    echo "boundary=$label"
+    echo "=== adb get-state ==="
+    timeout 5s adb get-state 2>&1 || true
+    echo "=== adb devices -l ==="
+    timeout 5s adb devices -l 2>&1 || true
+    echo "=== adb server ==="
+    timeout 5s adb server-status 2>&1 || true
+    echo "=== emulator process snapshot ==="
+    ps -eo pid,ppid,stat,rss,etime,args | grep -E '[e]mulator|[q]emu-system|[q]emu' || true
+    echo "=== emulator process identity ==="
+    for pid in $(pgrep -f '[e]mulator.*-avd|[q]emu-system.*-avd' 2>/dev/null || true); do
+      [[ -r "/proc/$pid/stat" ]] || continue
+      printf 'pid=%s ' "$pid"
+      tr '\n' ' ' < "/proc/$pid/cmdline" 2>/dev/null || true
+      echo
+      cat "/proc/$pid/status" 2>/dev/null | grep -E '^(Name|State|PPid|Threads|VmRSS):' || true
+    done
+    echo "emulator_exit_status=not_observable_from_smoke_script (emulator is a sibling/ancestor-owned process managed by android-emulator-runner)"
+  } > "$output" 2>&1
+}
+capture_tap_boundary "before-updater-tap"
 timeout 10s adb exec-out screencap -p > "$DIAG_DIR/updater-dialog-before-tap.png" 2>/dev/null || true
 echo "Located actual Download & install accessibility node; tapping its bounds center at $tap_x,$tap_y."
 CURRENT_STAGE="dispatch_download_install_button"
@@ -409,6 +438,7 @@ CURRENT_STAGE="dispatch_download_install_button"
 timeout --signal=TERM --kill-after=2s 20s adb shell input tap "$tap_x" "$tap_y" > "$TAP_LOG_FILE" 2>&1 &
 TAP_PID=$!
 echo "Updater tap dispatched through detached ADB client (host PID $TAP_PID)."
+capture_tap_boundary "after-updater-tap"
 
 CURRENT_STAGE="wait_for_download_verification_and_installer"
 echo "Waiting for the v$UPDATE_VERSION APK download, digest match, and Android installer handoff..."
