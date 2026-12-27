@@ -48,7 +48,8 @@ require("readDownloadId(PluginCall call)" in java and
         "native bridge preserves DownloadManager IDs as decimal strings and accepts numeric/string input")
 require("const downloadId=String(started?.downloadId??'');" in js and
         "^[1-9][0-9]*$" in js,
-        "JavaScript validates and preserves the native download ID before polling")\nrequire("let activeDownloadId=null;" in js and
+        "JavaScript validates and preserves the native download ID before polling")
+require("let activeDownloadId=null;" in js and
         "OmniHubUpdater.cancelDownload({downloadId:activeDownloadId})" in js,
         "JavaScript cleans up the native download when the update flow fails")
 
