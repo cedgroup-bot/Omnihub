@@ -148,8 +148,10 @@ require('adb shell am force-stop "$PACKAGE"' in smoke and
         "RECOVERY_ID_AFTER" in smoke and
         'run-as "$PACKAGE" cat shared_prefs/omnihub_native_updater.xml' in smoke,
         "emulator test kills OmniHub during a real DownloadManager transfer and verifies the same ID after relaunch")
-require("VITE_APP_VERSION=1.0.8" in workflow,
-        "recovery emulator build exposes the published newer APK before signed-upgrade coverage")
+require("VITE_APP_VERSION=1.0.8" in workflow and
+        "versionCode 108" in workflow and
+        'versionName \\"1.0.8\\"' in workflow,
+        "recovery emulator package and web versions both match the older baseline before signed-upgrade coverage")
 require("appops set" in smoke and "appops get" in smoke and
         "REQUEST_INSTALL_PACKAGES" in smoke,
         "CI grants and verifies the signed app's install-source permission before updater coverage")
