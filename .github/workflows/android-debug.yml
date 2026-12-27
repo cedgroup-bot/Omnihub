@@ -26,6 +26,8 @@ jobs:
       - name: Audit dependency vulnerabilities
         run: npm audit --audit-level=high
       - name: Build web app
+        env:
+          VITE_APP_VERSION: 1.0.8
         run: npm run build
       - name: Add Android platform
         run: npx cap add android
