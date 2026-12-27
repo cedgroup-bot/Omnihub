@@ -276,27 +276,8 @@ jobs:
           fi
           echo "Signing certificate matches the currently published release."
 
-      - name: Enable KVM access for Android emulator
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "Runner identity:"
-          id
-          if [[ ! -e /dev/kvm ]]; then
-            echo "::error::/dev/kvm is not present on this runner; hardware-accelerated Android emulation is unavailable."
-            exit 1
-          fi
-          echo "KVM device before permission fix:"
-          ls -l /dev/kvm
-          sudo chmod 666 /dev/kvm
-          echo "KVM device after permission fix:"
-          ls -l /dev/kvm
-          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
-            echo "::error::Runner still cannot read/write /dev/kvm after permission adjustment."
-            exit 1
-          fi
-          echo "KVM is accessible; Android x86_64 emulator can use hardware acceleration."
-
+      # Do not require /dev/kvm here: the emulator is explicitly configured
+      # to permit QEMU TCG on runners without hardware virtualization.
       - name: Upgrade existing OmniHub installation on Android emulator
         uses: reactivecircus/android-emulator-runner@v2
         env:
