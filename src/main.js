@@ -24,10 +24,12 @@ async function installLatestUpdate(release){
  if(!/^https:\/\/github\.com\/cedgroup-bot\/Omnihub\/releases\/download\/v[0-9]+\.[0-9]+\.[0-9]+\/OmniHub-v[0-9]+\.[0-9]+\.[0-9]+\.apk$/.test(url)){
   openModal('Update blocked','<p class="sub">The APK download URL is not an approved official OmniHub release URL.</p>',()=>{},'Close');return;
  }
+ let activeDownloadId=null;
  try{
   S.updateProgress={status:'Starting secure download…',percent:0,indeterminate:true};render();
   const started=await OmniHubUpdater.startDownload({url,fileName:'OmniHub-update-v'+version+'-'+Date.now()+'.apk'});
   const downloadId=started.downloadId;
+  activeDownloadId=downloadId;
   if(!downloadId)throw new Error('Android did not return a download ID.');
   let finalStatus=null,deadline=Date.now()+15*60*1000;
   while(Date.now()<deadline){
@@ -56,6 +58,7 @@ async function installLatestUpdate(release){
   }
   notify('APK verified. Complete the update in Android’s installer.');
  }catch(error){
+  if(activeDownloadId){try{await OmniHubUpdater.cancelDownload({downloadId:activeDownloadId});}catch(cleanupError){console.warn('Could not clean up failed update download',cleanupError);}}
   S.updateProgress=null;
   openModal('Update could not be completed','<p class="sub">'+esc(error?.message||'An unexpected update error occurred.')+'</p><p class="update-hint">Your current OmniHub installation has not been replaced. You can retry the in-app download.</p>',()=>installLatestUpdate(release),'Retry');
  }
