@@ -39,6 +39,13 @@ require("expectedSha256" in install_body,
 require("signingCertificateSha256" in java and "getLongVersionCode()" in java,
         "verification checks installed signing identity and monotonic versionCode")
 
+cancel_start = java.find("public void cancelDownload(PluginCall call)")
+require(cancel_start >= 0 and "manager().remove(id)" in java[cancel_start:],
+        "native cancelDownload removes failed or timed-out DownloadManager jobs")
+require("let activeDownloadId=null;" in js and
+        "OmniHubUpdater.cancelDownload({downloadId:activeDownloadId})" in js,
+        "JavaScript cleans up the native download when the update flow fails")
+
 start_download = java[java.find("public void startDownload(PluginCall call)"):java.find("@PluginMethod", java.find("public void startDownload(PluginCall call)") + 1)]
 require("Invalid update APK filename." in start_download and
         "fileName.matches(\"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$\")" in start_download,
