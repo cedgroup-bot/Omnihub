@@ -2,7 +2,16 @@
 <defs><radialGradient id="bg" cx="50%" cy="42%" r="70%"><stop stop-color="#24204b"/><stop offset=".55" stop-color="#10182d"/><stop offset="1" stop-color="#070e19"/></radialGradient><linearGradient id="word" x1="0" x2="1"><stop stop-color="#fff"/><stop offset=".48" stop-color="#c9baff"/><stop offset="1" stop-color="#75e7ee"/></linearGradient><radialGradient id="halo"><stop stop-color="#8b6cff" stop-opacity=".28"/><stop offset="1" stop-color="#8b6cff" stop-opacity="0"/></radialGradient></defs>
 <rect width="1080" height="1920" fill="url(#bg)"/><circle cx="540" cy="790" r="560" fill="url(#halo)"/>
 <circle cx="540" cy="790" r="370" fill="none" stroke="#b6a9ff" stroke-opacity=".09" stroke-width="2"/>
-<g transform="translate(290 540)"><image href="icon.svg" width="500" height="500"/></g>
+<g transform="translate(290 540)">
+<rect width="500" height="500" rx="113" fill="#111a30" stroke="#ffffff" stroke-opacity=".12" stroke-width="2"/>
+<circle cx="250" cy="250" r="190" fill="none" stroke="#a9b7e9" stroke-opacity=".10" stroke-width="2"/>
+<ellipse cx="250" cy="250" rx="173" ry="73" transform="rotate(-38 250 250)" fill="none" stroke="url(#word)" stroke-width="17" stroke-linecap="round"/>
+<ellipse cx="250" cy="250" rx="173" ry="73" transform="rotate(38 250 250)" fill="none" stroke="#78e7ef" stroke-width="7" stroke-opacity=".7"/>
+<circle cx="250" cy="250" r="91" fill="#111a30" stroke="#d8d4ff" stroke-opacity=".25" stroke-width="2"/>
+<path d="M199 304V196h27l24 35 24-35h27v108h-29v-61l-22 31-22-31v61z" fill="url(#word)"/>
+<circle cx="105" cy="151" r="9" fill="#7ce8ee"/><circle cx="396" cy="345" r="8" fill="#c2a9ff"/>
+<path d="M373 92l8 17 18 3-13 12 3 18-16-9-16 9 3-18-13-12 18-3z" fill="#fff" opacity=".94"/>
+</g>
 <text x="540" y="1195" text-anchor="middle" font-family="Arial,sans-serif" font-size="112" font-weight="700" letter-spacing="-5" fill="url(#word)">OmniHub</text>
 <text x="540" y="1270" text-anchor="middle" font-family="Arial,sans-serif" font-size="27" font-weight="600" letter-spacing="10" fill="#c7c9e7">YOUR SOCIAL UNIVERSE</text>
 <path d="M350 1370H730" stroke="url(#word)" stroke-width="3" stroke-linecap="round" opacity=".7"/>
