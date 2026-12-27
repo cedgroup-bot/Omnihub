@@ -296,28 +296,42 @@ jobs:
           fi
           echo "Signing certificate matches the currently published release."
 
-      # Do not require /dev/kvm here: the emulator is explicitly configured
-      # to permit QEMU TCG on runners without hardware virtualization.
+      # GitHub-hosted Ubuntu runners expose /dev/kvm, but the device can be
+      # group-restricted. Grant the runner access so x86_64 boots with KVM
+      # instead of taking 9+ minutes under software-only QEMU TCG.
+      - name: Enable KVM access for Android emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! -e /dev/kvm ]]; then
+            echo "::error::/dev/kvm is not present; hardware-accelerated Android emulation is unavailable."
+            exit 1
+          fi
+          echo "Runner identity:"
+          id
+          echo "KVM device before permission fix:"
+          ls -l /dev/kvm
+          sudo chmod 666 /dev/kvm
+          echo "KVM device after permission fix:"
+          ls -l /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+          echo "KVM is accessible."
+
       - name: Upgrade existing OmniHub installation on Android emulator
-        timeout-minutes: 30
+        timeout-minutes: 20
         uses: reactivecircus/android-emulator-runner@v2
         env:
-          # GitHub-hosted Linux runners may lack KVM; explicitly permit QEMU TCG.
-          ANDROID_I_WANT_MY_TCG: "yes"
           OMNIHUB_EXPECTED_VERSION: ${{ steps.version.outputs.version }}
           OMNIHUB_PREVIOUS_APK: ${{ runner.temp }}/OmniHub-previous.apk
           OMNIHUB_NEW_APK: ${{ github.workspace }}/OmniHub-v${{ steps.version.outputs.version }}.apk
         with:
           api-level: 34
-          # OmniHub does not require Google Play services for upgrade verification.
-          # Use the lean AOSP image to avoid Google services initialization/ANRs
-          # observed during software-emulated boot on GitHub-hosted runners.
           target: default
           arch: x86_64
           profile: pixel_2
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 4096 -cores 4
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 3072 -cores 2
           disable-animations: true
-          emulator-boot-timeout: 1200
+          emulator-boot-timeout: 600
           script: bash "${{ github.workspace }}/scripts/android-release-upgrade-test.sh"
 
       - name: Attest release APK provenance
