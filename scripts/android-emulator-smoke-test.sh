@@ -187,7 +187,7 @@ fi
 # coverage, because the debug signing key cannot update the production-signed package.
 CURRENT_STAGE="downloadmanager_process_death_recovery"
 echo "Throttling emulator network and waiting for the real update CTA..."
-adb emu network speed umts >/dev/null 2>&1 || true
+adb emu network speed edge >/dev/null 2>&1 || true
 RECOVERY_UI="$DIAG_DIR/recovery-ui.xml"
 RECOVERY_COORDS=""
 for attempt in $(seq 1 45); do
