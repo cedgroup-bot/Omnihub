@@ -44,7 +44,7 @@ async function installLatestUpdate(release){
   S.updateProgress={status:'Verifying APK checksum, package and version…',percent:100,downloadedBytes:finalStatus.downloadedBytes,totalBytes:finalStatus.totalBytes,indeterminate:false};render();
   await OmniHubUpdater.verifyDownload({downloadId,expectedSha256:asset.digest,expectedPackageName:'com.omnihub.social',expectedVersion:version});
   S.updateProgress={status:'Verified. Opening Android installation confirmation…',percent:100,downloadedBytes:finalStatus.downloadedBytes,totalBytes:finalStatus.totalBytes,indeterminate:false};render();
-  const installResult=await OmniHubUpdater.installApk({downloadId});
+  const installResult=await OmniHubUpdater.installApk({downloadId,expectedSha256:asset.digest,expectedPackageName:'com.omnihub.social',expectedVersion:version});
   S.updateProgress=null;
   if(installResult?.needsPermission){
    openModal('Allow OmniHub to install updates','<p class="sub">Android opened the system setting for OmniHub. Enable “Allow from this source”, return to OmniHub, then tap Continue. Android will still ask you to confirm each update.</p>',async()=>{
