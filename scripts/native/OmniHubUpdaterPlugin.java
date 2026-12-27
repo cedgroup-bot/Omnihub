@@ -19,7 +19,8 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 
 import java.io.File;
 import java.io.FileInputStream;
-import java.security.MessageDigest;\nimport java.security.Signature;\nimport java.util.Arrays;
+import java.security.MessageDigest;
+import java.security.Signature;
 
 @CapacitorPlugin(name = "OmniHubUpdater")
 public class OmniHubUpdaterPlugin extends Plugin {
