@@ -152,7 +152,7 @@ public class OmniHubUpdaterPlugin extends Plugin {
 
     @PluginMethod
     public void cancelDownload(PluginCall call) {
-        long id = call.getLong("downloadId", -1L);
+        long id = readDownloadId(call);
         if (id < 0) { call.reject("Invalid download ID."); return; }
         try {
             int removed = manager().remove(id);
@@ -218,7 +218,7 @@ public class OmniHubUpdaterPlugin extends Plugin {
     public void verifyDownload(PluginCall call) {
         try {
             com.getcapacitor.JSObject result = verifyApk(
-                call.getLong("downloadId", -1L),
+                readDownloadId(call),
                 call.getString("expectedSha256"),
                 call.getString("expectedPackageName"),
                 call.getString("expectedVersion")
@@ -231,7 +231,7 @@ public class OmniHubUpdaterPlugin extends Plugin {
 
     @PluginMethod
     public void installApk(PluginCall call) {
-        long id = call.getLong("downloadId", -1L);
+        long id = readDownloadId(call);
         try {
             // Re-hash and re-check package, version, signing certificate and
             // monotonic versionCode at the native installation boundary.
