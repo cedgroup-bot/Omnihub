@@ -221,14 +221,20 @@ screen_w=1080
 screen_h=1920
 tap_x=$((screen_w * 80 / 100))
 tap_y=$((screen_h * 70 / 100))
-echo "Tapping signed updater primary action at $tap_x,$tap_y using pixel_2 1080x1920 profile..."
-if ! timeout --kill-after=2s 8s adb shell input tap "$tap_x" "$tap_y"; then
-  echo "::error::ADB could not deliver the updater tap within 8 seconds."
+echo "Dispatching signed updater primary action at $tap_x,$tap_y using pixel_2 1080x1920 profile..."
+# Android's input CLI waits synchronously for the target UI thread to finish
+# processing the injected event. A busy WebView can leave that shell command
+# blocked even though the event was accepted. Dispatch it detached from the
+# ADB shell transport; the installer-handoff assertion below remains the
+# authoritative check that the real tap actually triggered the update flow.
+if ! timeout --kill-after=2s 8s adb shell "nohup input tap $tap_x $tap_y >/dev/null 2>&1 </dev/null &"; then
+  echo "::error::ADB could not dispatch the updater tap within 8 seconds."
   echo "Collecting bounded device state before failing."
   timeout 5s adb get-state || true
   timeout 5s adb shell pidof "$PACKAGE" || true
   exit 1
 fi
+echo "Updater tap dispatched; waiting for the real Android installer handoff..."
 
 echo "Waiting for Android's real package installer handoff..."
 INSTALLER_READY=0
