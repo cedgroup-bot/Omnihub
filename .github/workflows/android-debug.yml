@@ -133,7 +133,6 @@ jobs:
             (sudo dmesg -T 2>/dev/null || dmesg -T 2>/dev/null || true) | grep -iE 'out of memory|oom-kill|killed process|memory cgroup|qemu|emulator' | tail -n 100 || true
           } > "$DIAG/host-runner-state.txt" 2>&1
           if [[ -f "$DIAG/emulator-process-exit-status.txt" ]]; then
-            cp "$DIAG/emulator-process-exit-status.txt" "$DIAG/"
             echo "=== real emulator process exit status ==="
             cat "$DIAG/emulator-process-exit-status.txt"
           else
