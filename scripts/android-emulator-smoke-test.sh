@@ -83,11 +83,11 @@ for attempt in $(seq 1 40); do
 done
 if [[ "$PACKAGE_READY" -ne 1 ]]; then
   echo "::error::Android package manager did not become available."
-  adb logcat -d -t 3000 | tail -n 250 || true
+  timeout 10s adb logcat -d -t 3000 | tail -n 250 || true
   exit 1
 fi
 
-# Capture Android logs continuously so a disappearing emulator leaves evidence.
+# Continuously capture Android logs so a disappearing emulator leaves evidence.
 adb logcat -c || true
 adb logcat -b all -v threadtime > "$LIVE_LOG_FILE" 2>&1 &
 LOGCAT_PID=$!
@@ -133,7 +133,7 @@ for attempt in $(seq 1 30); do
   sleep 2
 done
 
-timeout 10s adb logcat -d -t 5000 > "$LOG_FILE" || true
+adb logcat -d -t 5000 > "$LOG_FILE" || true
 if [[ "$APP_READY" -ne 1 ]]; then
   echo "::error::OmniHub did not reach a stable foreground state after launch."
   echo "Process: ${PID:-<not running>}"
@@ -181,68 +181,7 @@ SIGNED_START="$(timeout 20s adb shell am start -W -n "$SIGNED_LAUNCHER" 2>&1 | t
   exit 1
 }
 printf '%s\n' "$SIGNED_START"
-if ! printf '%s\n' "$SIGNED_START" | grep -q '^Status: ok
-
-screen_size="$(adb shell wm size | sed -n 's/.*: *\([0-9]*\)x\([0-9]*\).*/\1 \2/p' | tail -n 1)"
-read -r screen_w screen_h <<< "$screen_size"
-if [[ -z "${screen_w:-}" || -z "${screen_h:-}" || "$screen_w" -lt 600 || "$screen_h" -lt 1000 ]]; then
-  echo "::error::Unexpected emulator screen size: ${screen_size:-unknown}"
-  exit 1
-fi
-
-# The update prompt is a centered CSS modal. Keep the tap synchronous and
-# bounded so an orphaned adb shell cannot hide emulator transport failures.
-screen_size="$(timeout 10s adb shell wm size | sed -n 's/.*: *\\([0-9]*\\)x\\([0-9]*\\).*/\\1 \\2/p' | tail -n 1)"
-read -r screen_w screen_h <<< "$screen_size"
-if [[ -z "$screen_w" || -z "$screen_h" || "$screen_w" -lt 600 || "$screen_h" -lt 1000 ]]; then
-  echo "::error::Unexpected emulator screen size: $screen_size"
-  exit 1
-fi
-tap_x=$((screen_w * 80 / 100))
-tap_y=$((screen_h * 70 / 100))
-echo "Tapping update dialog primary action at $tap_x,$tap_y on $screen_w x $screen_h..."
-timeout 15s adb shell input tap "$tap_x" "$tap_y"
-
-echo "Waiting for Android's real package installer handoff..."
-INSTALLER_READY=0
-for attempt in $(seq 1 120); do
-  if ! timeout 5s adb get-state >/dev/null 2>&1; then
-    echo "::error::Android emulator disconnected while the updater was running."
-    echo "The failure is an emulator/device loss, not a 150-second updater timeout."
-    exit 1
-  fi
-  RESUMED="$(adb shell dumpsys activity activities 2>/dev/null | grep -E 'mResumedActivity|topResumedActivity' | head -n 2 | tr -d '\r' || true)"
-  if printf '%s' "$RESUMED" | grep -Eqi 'packageinstaller|permissioncontroller'; then
-    INSTALLER_READY=1
-    echo "Android package installer opened after updater download and verification (attempt $attempt)."
-    printf '%s\n' "$RESUMED"
-    break
-  fi
-  if (( attempt % 10 == 0 )); then
-    echo "Updater still processing (attempt $attempt/150)..."
-    adb shell pidof "$PACKAGE" || true
-  fi
-  sleep 1
-done
-
-if [[ "$INSTALLER_READY" -ne 1 ]]; then
-  echo "::error::Updater did not hand off to Android's package installer."
-  timeout 10s adb logcat -d -t 6000 | grep -iE -A 30 -B 8 "$PACKAGE|DownloadManager|PackageInstaller|FATAL EXCEPTION|AndroidRuntime" | tail -n 350 || true
-  adb shell dumpsys activity activities | tail -n 200 || true
-  exit 1
-fi
-
-# Do not confirm installation in CI; verify the old install remains intact.
-INSTALLED_VERSION="$(adb shell dumpsys package "$PACKAGE" | sed -n 's/.*versionName=//p' | head -n 1 | tr -d '\r')"
-if [[ "$INSTALLED_VERSION" != "1.0.8" ]]; then
-  echo "::error::Unexpected installed version before user confirmation: $INSTALLED_VERSION"
-  exit 1
-fi
-
-echo "SUCCESS: signed v1.0.8 performed in-app v1.0.9 download, native verification, and Android installer handoff. User confirmation was intentionally not automated."
-echo "SUCCESS: OmniHub installed, launched, and remained in the foreground on Android API 34."
-
-; then
+if ! printf '%s\n' "$SIGNED_START" | grep -q '^Status: ok$'; then
   echo "::error::Android did not confirm the signed v1.0.8 activity launch."
   exit 1
 fi
@@ -268,56 +207,29 @@ if [[ "$SIGNED_READY" -ne 1 ]]; then
   exit 1
 fi
 
-# v1.0.8 automatically checks GitHub shortly after launch. The published
-# v1.0.9 release should therefore open the real update confirmation modal.
-# UIAutomator text lookup is intentionally avoided for the opaque WebView.
+# v1.0.8 automatically checks GitHub after launch. The published v1.0.9
+# release should open the actual update modal; no debug/test build is used.
 echo "Waiting for the signed-release automatic update check..."
 sleep 8
 timeout 10s adb exec-out screencap -p > "$DIAG_DIR/signed-update-prompt.png"
 
-screen_size="$(adb shell wm size | sed -n 's/.*: *\([0-9]*\)x\([0-9]*\).*/\1 \2/p' | tail -n 1)"
+screen_size="$(timeout 10s adb shell wm size | sed -n 's/.*: *\([0-9]*\)x\([0-9]*\).*/\1 \2/p' | tail -n 1)"
 read -r screen_w screen_h <<< "$screen_size"
-if [[ -z "${screen_w:-}" || -z "${screen_h:-}" || "$screen_w" -lt 600 || "$screen_h" -lt 1000 ]]; then
-  echo "::error::Unexpected emulator screen size: ${screen_size:-unknown}"
+if [[ -z "$screen_w" || -z "$screen_h" || "$screen_w" -lt 600 || "$screen_h" -lt 1000 ]]; then
+  echo "::error::Unexpected emulator screen size: $screen_size"
   exit 1
 fi
 
-# The auto-update modal's primary action is bottom-right. Launch the tap
-# asynchronously: adb shell input can remain blocked while the WebView/native
-# bridge transitions into DownloadManager, but that must not stall the test
-# before we can observe Android's installer handoff.
-# The dialog is centered; tap the primary action in the modal footer, not
-# the bottom navigation/backdrop area (which only dismisses the dialog).
-tap_x=$((screen_w * 78 / 100))
-tap_y=$((screen_h * 76 / 100))
-tap_log="/tmp/omnihub-update-tap.log"
-tap_status="/tmp/omnihub-update-tap.status"
-rm -f "$tap_log" "$tap_status"
-echo "Activating the automatic Download & install prompt at ${tap_x},${tap_y}..."
-(
-  adb shell input tap "$tap_x" "$tap_y" >"$tap_log" 2>&1
-  echo "$?" >"$tap_status"
-) </dev/null >/dev/null 2>&1 &
-TAP_PID=$!
-
-for attempt in $(seq 1 12); do
-  [[ -f "$tap_status" ]] && { echo "Update prompt tap command completed."; break; }
-  if ! timeout 5s adb get-state >/dev/null 2>&1; then
-    echo "::error::Android emulator disconnected while activating the update prompt."
-    echo "Tap output:"
-    cat "$tap_log" 2>/dev/null || true
-    echo "Tap process status: $(cat "$tap_status" 2>/dev/null || echo still-running)"
-    exit 1
-  fi
-  sleep 1
-done
-if [[ ! -f "$tap_status" ]]; then
-  echo "::warning::ADB tap has not returned yet; continuing to observe the real installer handoff."
-fi
+# The CSS dialog is centered. Target its right-side primary footer button.
+# Keep the ADB input synchronous and bounded; never leave an orphan process.
+tap_x=$((screen_w * 80 / 100))
+tap_y=$((screen_h * 70 / 100))
+echo "Tapping update dialog primary action at $tap_x,$tap_y on $screen_w x $screen_h..."
+timeout 15s adb shell input tap "$tap_x" "$tap_y"
 
 echo "Waiting for Android's real package installer handoff..."
 INSTALLER_READY=0
-for attempt in $(seq 1 150); do
+for attempt in $(seq 1 120); do
   if ! timeout 5s adb get-state >/dev/null 2>&1; then
     echo "::error::Android emulator disconnected while the updater was running."
     echo "The failure is an emulator/device loss, not a 150-second updater timeout."
@@ -331,7 +243,7 @@ for attempt in $(seq 1 150); do
     break
   fi
   if (( attempt % 10 == 0 )); then
-    echo "Updater still processing (attempt $attempt/150)..."
+    echo "Updater still processing (attempt $attempt/120)..."
     adb shell pidof "$PACKAGE" || true
   fi
   sleep 1
