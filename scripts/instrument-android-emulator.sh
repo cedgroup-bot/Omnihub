@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-: "\${ANDROID_HOME:?ANDROID_HOME must be set by android-emulator-runner}"
-: "\${GITHUB_WORKSPACE:?GITHUB_WORKSPACE must be set by GitHub Actions}"
+: "${ANDROID_HOME:?ANDROID_HOME must be set by android-emulator-runner}"
+: "${GITHUB_WORKSPACE:?GITHUB_WORKSPACE must be set by GitHub Actions}"
 
 EMULATOR_DIR="$ANDROID_HOME/emulator"
 EMULATOR_BIN="$EMULATOR_DIR/emulator"
@@ -27,7 +27,7 @@ cat > "$EMULATOR_BIN" <<'WRAPPER'
 #!/usr/bin/env bash
 set +e
 REAL_BIN="$(dirname "$0")/emulator.omnihub-real"
-DIAG_DIR="\${GITHUB_WORKSPACE:?}/omnihub-emulator-diagnostics"
+DIAG_DIR="${GITHUB_WORKSPACE:?}/omnihub-emulator-diagnostics"
 LOG_FILE="$DIAG_DIR/emulator-process.log"
 STATUS_FILE="$DIAG_DIR/emulator-process-exit-status.txt"
 mkdir -p "$DIAG_DIR"
@@ -42,7 +42,7 @@ mkdir -p "$DIAG_DIR"
 } >> "$LOG_FILE"
 
 "$REAL_BIN" "$@" 2>&1 | tee -a "$LOG_FILE"
-emulator_status=\${PIPESTATUS[0]}
+emulator_status=${PIPESTATUS[0]}
 
 {
   echo "emulator_wrapper_finished_at=$(date -Is)"
