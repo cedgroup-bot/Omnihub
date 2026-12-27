@@ -129,72 +129,49 @@ adb shell appops set "$PACKAGE" REQUEST_INSTALL_PACKAGES allow
 
 echo "Launching signed v1.0.8 app..."
 adb shell monkey -p "$PACKAGE" -c android.intent.category.LAUNCHER 1 >/dev/null
-sleep 5
+# v1.0.8 automatically checks GitHub shortly after launch. Since v1.0.9
+# is the latest release, that check opens the real update modal by itself.
+# Do not navigate to More or run UIAutomator text matching here: Android
+# exposes the Capacitor WebView as one opaque accessibility node.
+echo "Waiting for the signed-release automatic update check..."
+sleep 8
 
-tap_text() {
-  local wanted="$1"
-  local xml_file="/tmp/omnihub-window.xml"
-  local bounds=""
-  for attempt in $(seq 1 25); do
-    adb shell uiautomator dump /sdcard/omnihub-window.xml >/dev/null 2>&1 || true
-    adb pull /sdcard/omnihub-window.xml "$xml_file" >/dev/null 2>&1 || true
-    if [[ -s "$xml_file" ]]; then
-      bounds="$(python3 - "$xml_file" "$wanted" <<'PY'
-import sys
-import xml.etree.ElementTree as ET
-root = ET.parse(sys.argv[1]).getroot()
-wanted = sys.argv[2].casefold()
-parents = {child: parent for parent in root.iter() for child in parent}
-for node in root.iter("node"):
-    text = (node.attrib.get("text", "") + " " + node.attrib.get("content-desc", "")).strip()
-    if wanted not in text.casefold():
-        continue
-    candidate = node
-    while candidate is not None:
-        if candidate.attrib.get("clickable") == "true":
-            print(candidate.attrib.get("bounds", ""))
-            raise SystemExit(0)
-        candidate = parents.get(candidate)
-PY
-)"
-    fi
-    if [[ "$bounds" =~ ^\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]$ ]]; then
-      local x1 y1 x2 y2
-      read -r x1 y1 x2 y2 < <(printf '%s' "$bounds" | sed -E 's/^\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]$/\1 \2 \3 \4/')
-      adb shell input tap "$(((x1+x2)/2))" "$(((y1+y2)/2))"
-      return 0
-    fi
-    sleep 1
-  done
-  echo "::error::Could not find a clickable UI element containing: $wanted"
-  [[ -s "$xml_file" ]] && cat "$xml_file" || true
-  return 1
-}
-
-# Android UIAutomator exposes this Capacitor WebView as one opaque node.
-# Use deterministic taps against the mobile dock and More menu instead of
-# waiting for DOM labels that Android accessibility cannot see.
-screen_size="$(adb shell wm size | sed -n 's/.*: *\([0-9]*\)x\([0-9]*\).*/\1 \2/p' | tail -n 1)"
+screen_size="$(adb shell wm size | sed -n 's/.*: *\\([0-9]*\\)x\\([0-9]*\\).*/\\1 \\2/p' | tail -n 1)"
 read -r screen_w screen_h <<< "$screen_size"
 if [[ -z "${screen_w:-}" || -z "${screen_h:-}" || "$screen_w" -lt 600 || "$screen_h" -lt 1000 ]]; then
   echo "::error::Unexpected emulator screen size: ${screen_size:-unknown}"
   exit 1
 fi
-tap_ratio() {
-  local x_pct="$1" y_pct="$2"
-  local x=$((screen_w * x_pct / 100)) y=$((screen_h * y_pct / 100))
-  echo "Tapping screen at ${x},${y} (${x_pct}%,${y_pct}%)."
-  adb shell input tap "$x" "$y"
-  sleep 2
-}
 
-echo "Opening More using the mobile navigation dock..."
-tap_ratio 91 93
-echo "Opening Check for updates from the More screen..."
-tap_ratio 50 34
-sleep 5
-echo "Selecting Download & install in the update prompt..."
-tap_ratio 83 91
+# The auto-update modal's primary action is bottom-right. Launch the tap
+# asynchronously: adb shell input can remain blocked while the WebView/native
+# bridge transitions into DownloadManager, but that must not stall the test
+# before we can observe Android's installer handoff.
+tap_x=$((screen_w * 91 / 100))
+tap_y=$((screen_h * 93 / 100))
+tap_log="/tmp/omnihub-update-tap.log"
+tap_status="/tmp/omnihub-update-tap.status"
+rm -f "$tap_log" "$tap_status"
+echo "Activating the automatic Download & install prompt at ${tap_x},${tap_y}..."
+(
+  adb shell input tap "$tap_x" "$tap_y" >"$tap_log" 2>&1
+  echo "$?" >"$tap_status"
+) </dev/null >/dev/null 2>&1 &
+TAP_PID=$!
+
+for attempt in $(seq 1 12); do
+  [[ -f "$tap_status" ]] && { echo "Update prompt tap command completed."; break; }
+  if ! timeout 5s adb get-state >/dev/null 2>&1; then
+    echo "::error::Android emulator disconnected while activating the update prompt."
+    cat "$tap_log" 2>/dev/null || true
+    adb logcat -d -t 4000 2>/dev/null | tail -n 220 || true
+    exit 1
+  fi
+  sleep 1
+done
+if [[ ! -f "$tap_status" ]]; then
+  echo "::warning::ADB tap has not returned yet; continuing to observe the real installer handoff."
+fi
 
 echo "Waiting for Android's real package installer handoff..."
 INSTALLER_READY=0
