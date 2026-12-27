@@ -34,10 +34,32 @@ cat > "$EMULATOR_BIN" <<'WRAPPER'
 #!/usr/bin/env bash
 set +e
 REAL_BIN="$(dirname "$0")/emulator.omnihub-real"
-DIAG_DIR="${GITHUB_WORKSPACE:?}/omnihub-emulator-diagnostics"
+DIAG_DIR="\${GITHUB_WORKSPACE:?}/omnihub-emulator-diagnostics"
 LOG_FILE="$DIAG_DIR/emulator-process.log"
 STATUS_FILE="$DIAG_DIR/emulator-process-exit-status.txt"
 mkdir -p "$DIAG_DIR"
+REAL_PID=""
+
+record_status() {
+  local status="$1"
+  {
+    echo "emulator_wrapper_finished_at=$(date -Is)"
+    echo "emulator_pid=$$"
+    echo "emulator_exit_status=$status"
+  } > "$STATUS_FILE.tmp"
+  mv "$STATUS_FILE.tmp" "$STATUS_FILE"
+}
+
+forward_signal() {
+  local signal="$1"
+  if [[ -n "$REAL_PID" ]] && kill -0 "$REAL_PID" 2>/dev/null; then
+    kill -s "$signal" "$REAL_PID" 2>/dev/null || true
+  fi
+  wait "$REAL_PID"
+  local status=$?
+  record_status "$status"
+  exit "$status"
+}
 
 {
   echo "emulator_wrapper_started_at=$(date -Is)"
@@ -48,16 +70,14 @@ mkdir -p "$DIAG_DIR"
   echo
 } >> "$LOG_FILE"
 
-"$REAL_BIN" "$@" 2>&1 | tee -a "$LOG_FILE"
-emulator_status=${PIPESTATUS[0]}
-
-{
-  echo "emulator_wrapper_finished_at=$(date -Is)"
-  echo "emulator_pid=$$"
-  echo "emulator_exit_status=$emulator_status"
-} > "$STATUS_FILE.tmp"
-mv "$STATUS_FILE.tmp" "$STATUS_FILE"
-
+trap 'forward_signal TERM' TERM
+trap 'forward_signal INT' INT
+"$REAL_BIN" "$@" >> "$LOG_FILE" 2>&1 &
+REAL_PID=$!
+wait "$REAL_PID"
+emulator_status=$?
+trap - TERM INT
+record_status "$emulator_status"
 exit "$emulator_status"
 WRAPPER
 chmod +x "$EMULATOR_BIN"
