@@ -49,7 +49,22 @@ jobs:
           java-version: '21'
       - name: Build debug APK
         working-directory: android
-        run: ./gradlew assembleDebug
+        # Reduce concurrent Maven requests and retry transient HTTP 429 responses.
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4; do
+            echo "Debug build attempt $attempt/4"
+            if ./gradlew --no-daemon --max-workers=2 assembleDebug; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 4 ]; then
+              delay=$((15 * (2 ** (attempt - 1))))
+              echo "::warning::Gradle build failed; retrying in ${delay}s."
+              sleep "$delay"
+            fi
+          done
+          echo "::error::Debug build failed after four attempts."
+          exit 1
       - name: Upload installable debug APK
         uses: actions/upload-artifact@v4
         with:
