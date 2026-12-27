@@ -412,11 +412,11 @@ echo "Updater tap dispatched through detached ADB client (host PID $TAP_PID)."
 CURRENT_STAGE="wait_for_download_verification_and_installer"
 echo "Waiting for the v$UPDATE_VERSION APK download, digest match, and Android installer handoff..."
 DOWNLOAD_DIR="/sdcard/Android/data/$PACKAGE/files/Download"
-DOWNLOAD_ENQUEUED=0
+DOWNLOAD_FILE_SEEN=0
 DOWNLOAD_COMPLETED=0
 APK_VERIFIED=0
-INSTALLER_LAUNCH_REQUESTED=0
-INSTALLER_READY=0
+INSTALLER_FOREGROUND=0
+INSTALLER_FOREGROUND=0
 PREVIOUS_REMOTE_SIZE=""
 REMOTE_APK=""
 REMOTE_SIZE=""
@@ -426,13 +426,13 @@ for attempt in $(seq 1 150); do
   if ! timeout 5s adb get-state >/dev/null 2>&1; then
     echo "::error::Android emulator disconnected while the native updater was running."
     echo "The updater stage at disconnection was: $CURRENT_STAGE"
-    echo "Native checkpoints before disconnection: enqueued=$DOWNLOAD_ENQUEUED downloaded_digest_match=$DOWNLOAD_COMPLETED verified=$APK_VERIFIED installer_request=$INSTALLER_LAUNCH_REQUESTED"
+    echo "Native checkpoints before disconnection: download_file_seen=$DOWNLOAD_FILE_SEEN downloaded_digest_match=$DOWNLOAD_COMPLETED verified_by_installer_foreground=$APK_VERIFIED installer_foreground=$INSTALLER_FOREGROUND"
     exit 1
   fi
 
   REMOTE_APK="$(timeout --kill-after=2s 8s adb shell "find '$DOWNLOAD_DIR' -maxdepth 1 -type f -name 'OmniHub-update-v$UPDATE_VERSION-*.apk' -print" 2>/dev/null | tr -d '\r' | tail -n 1 || true)"
   if [[ -n "$REMOTE_APK" ]]; then
-    DOWNLOAD_ENQUEUED=1
+    DOWNLOAD_FILE_SEEN=1
     REMOTE_SIZE="$(timeout --kill-after=2s 6s adb shell stat -c %s "$REMOTE_APK" 2>/dev/null | tr -d '\r' || true)"
     if [[ "$REMOTE_SIZE" == "$UPDATE_SIZE" && "$REMOTE_SIZE" == "$PREVIOUS_REMOTE_SIZE" ]]; then
       rm -f "$LOCAL_UPDATE_APK"
@@ -448,8 +448,7 @@ for attempt in $(seq 1 150); do
 
   RESUMED="$(timeout --kill-after=2s 8s adb shell dumpsys activity activities 2>/dev/null | grep -E 'mResumedActivity|topResumedActivity' | head -n 2 | tr -d '\r' || true)"
   if printf '%s\n' "$RESUMED" | grep -Eqi 'packageinstaller|permissioncontroller'; then
-    INSTALLER_READY=1
-    INSTALLER_LAUNCH_REQUESTED=1
+    INSTALLER_FOREGROUND=1
     # The published v1.0.8 native plugin verifies the APK before startActivity().
     # A foreground installer plus a matching published digest proves the old
     # app completed its native verification gate before opening Android Installer.
@@ -462,15 +461,15 @@ for attempt in $(seq 1 150); do
   fi
 
   if (( attempt % 10 == 0 )); then
-    echo "Updater checkpoint $attempt/150: file_seen=$DOWNLOAD_ENQUEUED digest_match=$DOWNLOAD_COMPLETED verified_by_installer_gate=$APK_VERIFIED installer_foreground=$INSTALLER_READY remote_size=$REMOTE_SIZE/$UPDATE_SIZE"
+    echo "Updater checkpoint $attempt/150: file_seen=$DOWNLOAD_FILE_SEEN digest_match=$DOWNLOAD_COMPLETED verified_by_installer_gate=$APK_VERIFIED installer_foreground=$INSTALLER_FOREGROUND remote_size=$REMOTE_SIZE/$UPDATE_SIZE"
     printf '%s\n' "$RESUMED" | tail -n 2
   fi
   sleep 1
 done
 
-if [[ "$INSTALLER_READY" -ne 1 || "$DOWNLOAD_COMPLETED" -ne 1 ]]; then
+if [[ "$INSTALLER_FOREGROUND" -ne 1 || "$DOWNLOAD_COMPLETED" -ne 1 ]]; then
   echo "::error::Updater did not complete a digest-matched download and open Android's package installer within 150 seconds."
-  echo "Evidence: file_seen=$DOWNLOAD_ENQUEUED digest_match=$DOWNLOAD_COMPLETED installer_foreground=$INSTALLER_READY"
+  echo "Evidence: file_seen=$DOWNLOAD_FILE_SEEN digest_match=$DOWNLOAD_COMPLETED installer_foreground=$INSTALLER_FOREGROUND"
   echo "Expected release: v$UPDATE_VERSION, $UPDATE_SIZE bytes, SHA-256 $UPDATE_SHA256"
   echo "Downloaded APK path: $REMOTE_APK"
   echo "Download directory:"
@@ -482,9 +481,9 @@ if [[ "$INSTALLER_READY" -ne 1 || "$DOWNLOAD_COMPLETED" -ne 1 ]]; then
   exit 1
 fi
 
-if [[ "$DOWNLOAD_ENQUEUED" -ne 1 || "$APK_VERIFIED" -ne 1 || "$INSTALLER_LAUNCH_REQUESTED" -ne 1 ]]; then
+if [[ "$DOWNLOAD_FILE_SEEN" -ne 1 || "$APK_VERIFIED" -ne 1 || "$INSTALLER_FOREGROUND" -ne 1 ]]; then
   echo "::error::Installer foreground or expected updater evidence is incomplete."
-  echo "Evidence: file_seen=$DOWNLOAD_ENQUEUED digest_match=$DOWNLOAD_COMPLETED verified=$APK_VERIFIED installer_foreground=$INSTALLER_READY"
+  echo "Evidence: file_seen=$DOWNLOAD_FILE_SEEN digest_match=$DOWNLOAD_COMPLETED verified=$APK_VERIFIED installer_foreground=$INSTALLER_FOREGROUND"
   exit 1
 fi
 
