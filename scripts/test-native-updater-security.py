@@ -94,7 +94,7 @@ require("uiautomator dump" in smoke and
         "screen_area * 0.30" in smoke and
         "OmniHub-update-v$UPDATE_VERSION-*.apk" in smoke and
         "sha256sum --check --status" in smoke and
-        "INSTALLER_READY=1" in smoke and
+        "INSTALLER_FOREGROUND=1" in smoke and
         "screen_w" not in smoke and "screen_h" not in smoke,
         "updater smoke test locates the named CTA, verifies published APK bytes and confirms installer handoff without fixed coordinates")
 
