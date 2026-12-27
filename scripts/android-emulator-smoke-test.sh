@@ -171,12 +171,30 @@ PY
   return 1
 }
 
-echo "Opening More > Check for updates in the signed release app..."
-tap_text "More"
-sleep 1
-tap_text "Check for updates"
+# Android UIAutomator exposes this Capacitor WebView as one opaque node.
+# Use deterministic taps against the mobile dock and More menu instead of
+# waiting for DOM labels that Android accessibility cannot see.
+screen_size="$(adb shell wm size | sed -n 's/.*: *\([0-9]*\)x\([0-9]*\).*/\1 \2/p' | tail -n 1)"
+read -r screen_w screen_h <<< "$screen_size"
+if [[ -z "${screen_w:-}" || -z "${screen_h:-}" || "$screen_w" -lt 600 || "$screen_h" -lt 1000 ]]; then
+  echo "::error::Unexpected emulator screen size: ${screen_size:-unknown}"
+  exit 1
+fi
+tap_ratio() {
+  local x_pct="$1" y_pct="$2"
+  local x=$((screen_w * x_pct / 100)) y=$((screen_h * y_pct / 100))
+  echo "Tapping screen at ${x},${y} (${x_pct}%,${y_pct}%)."
+  adb shell input tap "$x" "$y"
+  sleep 2
+}
+
+echo "Opening More using the mobile navigation dock..."
+tap_ratio 91 93
+echo "Opening Check for updates from the More screen..."
+tap_ratio 50 34
 sleep 5
-tap_text "Download & install"
+echo "Selecting Download & install in the update prompt..."
+tap_ratio 83 91
 
 echo "Waiting for Android's real package installer handoff..."
 INSTALLER_READY=0
