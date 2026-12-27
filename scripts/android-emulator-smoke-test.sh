@@ -186,8 +186,10 @@ fi
 # the current published APK is offered. The app is uninstalled below before signed-upgrade
 # coverage, because the debug signing key cannot update the production-signed package.
 CURRENT_STAGE="downloadmanager_process_death_recovery"
-echo "Throttling emulator network and waiting for the real update CTA..."
-adb emu network speed edge >/dev/null 2>&1 || true
+echo "Moving the updater smoke test onto throttled cellular data (Wi-Fi bypasses emulator cellular speed limits)..."
+adb shell svc wifi disable
+adb shell svc data enable
+adb emu network speed umts >/dev/null 2>&1
 RECOVERY_UI="$DIAG_DIR/recovery-ui.xml"
 RECOVERY_COORDS=""
 for attempt in $(seq 1 45); do
@@ -248,7 +250,7 @@ fi
 # then kill only the app process. DownloadManager is an Android system service.
 TRANSFER_RUNNING=0
 for attempt in $(seq 1 120); do
-  timeout 5s adb logcat -d -s OmniHubUpdater:I | grep -E "Download status; id=$RECOVERY_ID; state=(running|paused|successful); bytes=[1-9][0-9]*/" >/dev/null && {
+  timeout 5s adb logcat -d -s OmniHubUpdater:I | grep -E "Download status; id=$RECOVERY_ID; state=(running|paused); bytes=[1-9][0-9]*/" >/dev/null && {
     TRANSFER_RUNNING=1
     break
   }
@@ -292,6 +294,8 @@ if [[ "$RECOVERY_ID_AFTER" != "$RECOVERY_ID" ]]; then
 fi
 timeout 12s adb logcat -d -s OmniHubUpdater:I | grep -E "Download status; id=$RECOVERY_ID; state=(running|paused|successful); bytes=" | tail -n 5 || true
 echo "PASS: app process was killed during a real DownloadManager transfer and relaunched with the same persisted ID."
+adb shell svc wifi enable >/dev/null 2>&1 || true
+adb shell svc data enable >/dev/null 2>&1 || true
 adb emu network speed full >/dev/null 2>&1 || true
 
 # Exercise the real signed-release updater, not the debug-signed APK.
