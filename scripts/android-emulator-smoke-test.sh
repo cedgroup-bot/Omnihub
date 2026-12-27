@@ -214,6 +214,7 @@ for node in root.iter():
 raise SystemExit(1)
 PY
 )" || true
+  fi
   [[ -n "$RECOVERY_COORDS" ]] && break
   sleep 2
 done
