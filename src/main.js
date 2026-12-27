@@ -49,17 +49,22 @@ async function installLatestUpdate(release){
   const installResult=await OmniHubUpdater.installApk({downloadId,expectedSha256:asset.digest,expectedPackageName:'com.omnihub.social',expectedVersion:version});
   if(installResult?.needsPermission){
    S.updateProgress={status:'Waiting for Android install permission…',percent:100,indeterminate:false};render();
-   openModal('Allow OmniHub to install updates','<p class="sub">Android opened the system setting for OmniHub. Enable “Allow from this source”, return to OmniHub, then tap Continue. Android will still ask you to confirm each update.</p>',async()=>{
+   const continueInstall=async()=>{
     try{
      const next=await OmniHubUpdater.installApk({downloadId,expectedSha256:asset.digest,expectedPackageName:'com.omnihub.social',expectedVersion:version});
-     if(next?.needsPermission)notify('Enable “Allow from this source” to continue.');
-     else{S.updateProgress=null;notify('Android installation confirmation opened.');}
+     if(next?.needsPermission){
+      openModal('Allow OmniHub to install updates','<p class="sub">Android still reports that install permission is disabled. Enable “Allow from this source” in Android Settings, return to OmniHub, then tap Continue again. Android will still ask you to confirm each update.</p>',continueInstall,'Continue');
+     }else{
+      S.updateProgress=null;
+      notify('Android installation confirmation opened.');
+     }
     }catch(retryError){
      try{await OmniHubUpdater.cancelDownload({downloadId});}catch(cleanupError){console.warn('Could not clean up permission-retry download',cleanupError);}
      S.updateProgress=null;
      openModal('Installation could not be opened','<p class="sub">'+esc(retryError?.message||'Android could not open the installer.')+'</p><p class="update-hint">Your current OmniHub installation is unchanged. Check the install permission and try the update again.</p>',()=>installLatestUpdate(release),'Retry');
     }
-   },'Continue');
+   };
+   openModal('Allow OmniHub to install updates','<p class="sub">Android opened the system setting for OmniHub. Enable “Allow from this source”, return to OmniHub, then tap Continue. Android will still ask you to confirm each update.</p>',continueInstall,'Continue');
    return;
   }
   S.updateProgress=null;
