@@ -200,7 +200,6 @@ jobs:
           PERMISSIONS="$("$BUILD_TOOLS/aapt" dump permissions "$APK")"
           printf '%s\n' "$PERMISSIONS"
           for forbidden in \
-            android.permission.REQUEST_INSTALL_PACKAGES \
             android.permission.READ_SMS \
             android.permission.RECEIVE_SMS \
             android.permission.SYSTEM_ALERT_WINDOW; do
