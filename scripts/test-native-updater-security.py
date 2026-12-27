@@ -61,5 +61,12 @@ require("catch(retryError)" in js and
         "Installation could not be opened" in js and
         "Check the install permission and try the update again." in js,
         "permission-retry installer failures show a recoverable retry action")
+require("Waiting for Android install permission…" in js and
+        "S.updateProgress=null;notify('Android installation confirmation opened.')" in js,
+        "update lock remains active while Android install permission is pending")
+permission_retry = js[js.find("if(installResult?.needsPermission)"):js.find("notify('APK verified. Complete the update in Android’s installer.')")]
+require("OmniHubUpdater.cancelDownload({downloadId})" in permission_retry and
+        "catch(cleanupError)" in permission_retry,
+        "permission-retry failures remove the orphaned DownloadManager APK")
 
 print("Native updater security regression checks passed.")
