@@ -71,7 +71,7 @@ require("readDownloadId(PluginCall call)" in java and
         "Long.toString(id)" in java,
         "native bridge preserves DownloadManager IDs as decimal strings and accepts numeric/string input")
 require('call.getLong("downloadId"' not in java and
-        java.count("readDownloadId(call)") == 4,
+        java.count("readDownloadId(call)") == 5,
         "all four native download-ID entry points use the same bridge-safe parser")
 require("const downloadId=String(started?.downloadId??'');" in js and
         "^[1-9][0-9]*$" in js,
@@ -97,17 +97,17 @@ require("Invalid update APK filename." in start_download and
 
 calls = re.findall(r"OmniHubUpdater\.installApk\(\{([^}]*)\}\)", js)
 require(len(calls) == 2, "both normal and permission-retry installer paths are present")
-require(all("expectedSha256:asset.digest" in call and
+require(all("expectedSha256:sha256" in call and
             "expectedPackageName:'com.omnihub.social'" in call and
             "expectedVersion:version" in call for call in calls),
         "both JavaScript installer paths pass all native verification inputs")
-require("catch(retryError)" in js and
-        "Installation could not be opened" in js and
-        "Check the install permission and try the update again." in js,
-        "permission-retry installer failures show a recoverable retry action")
-require("Waiting for Android install permission…" in js and
-        "S.updateProgress=null;notify('Android installation confirmation opened.')" in js,
-        "update lock remains active while Android install permission is pending")
+require("Installation could not be opened" in js and
+        "Your downloaded APK is preserved" in js and
+        "continueSavedUpdate(update,release)" in js,
+        "installer failures offer retry against the preserved completed APK")
+require("await setPhase('awaiting_permission')" in js and
+        "await setPhase('installer_launched')" in js,
+        "permission and installer handoff lifecycle phases are persisted")
 require("Android still reports that install permission is disabled." in js and
         "openModal('Allow OmniHub to install updates'" in js and
         "continueInstall,'Continue'" in js,
@@ -117,10 +117,9 @@ require("data-action=\"modal-cancel\"" in js and
         "cancelPendingUpdate" in js and
         "Update cancelled. Your installed app was not changed." in js,
         "cancelling the install-permission prompt removes the pending download and clears the update overlay")
-permission_retry = js[js.find("if(installResult?.needsPermission)"):js.find("notify('APK verified. Complete the update in Android’s installer.')")]
-require("OmniHubUpdater.cancelDownload({downloadId})" in permission_retry and
-        "catch(cleanupError)" in permission_retry,
-        "permission-retry failures remove the orphaned DownloadManager APK")
+require("OmniHubUpdater.cancelDownload({downloadId})" in js and
+        "Update cancelled. Your installed app was not changed." in js,
+        "only explicit user cancellation removes the active DownloadManager job")
 
 require('private static final String TAG = "OmniHubUpdater"' in java and
         "Download enqueued; id=" in java and
@@ -140,6 +139,15 @@ require("uiautomator dump" in smoke and
         "screen_w" not in smoke and "screen_h" not in smoke,
         "updater smoke test locates the named CTA, verifies published APK bytes and confirms installer handoff without fixed coordinates")
 
+
+require('adb shell am force-stop "$PACKAGE"' in smoke and
+        'adb shell am start -W -n "$LAUNCHER"' in smoke and
+        "Recovered saved update; id=$RECOVERY_ID" in smoke and
+        "RECOVERY_ID_AFTER" in smoke and
+        'run-as "$PACKAGE" cat shared_prefs/omnihub_native_updater.xml' in smoke,
+        "emulator test kills OmniHub during a real DownloadManager transfer and verifies the same ID after relaunch")
+require("VITE_APP_VERSION=1.0.8" in workflow,
+        "recovery emulator build exposes the published newer APK before signed-upgrade coverage")
 require("appops set" in smoke and "appops get" in smoke and
         "REQUEST_INSTALL_PACKAGES" in smoke,
         "CI grants and verifies the signed app's install-source permission before updater coverage")
