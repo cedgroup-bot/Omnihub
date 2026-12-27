@@ -52,7 +52,8 @@ jobs:
         env:
           ANDROID_I_WANT_MY_TCG: "yes"
         with:
-          api-level: 35
+          api-level: 34
+          target: google_apis
           arch: x86_64
           profile: pixel_2
           disable-animations: true
@@ -64,8 +65,17 @@ jobs:
             ls -la "$WORKSPACE/android/app/build/outputs/apk" || true;
             APK="$(find "$WORKSPACE/android" -type f -path '*/outputs/apk/*/*.apk' -print -quit)";
             test -n "$APK" && test -s "$APK" || { echo "::error::No non-empty APK found under $WORKSPACE/android"; find "$WORKSPACE/android" -type f -name '*.apk' -print || true; exit 1; };
+            echo "Waiting for Android package manager...";
+            adb wait-for-device;
+            PACKAGE_READY=0;
+            for attempt in $(seq 1 30); do
+              if adb shell cmd package list packages >/dev/null 2>&1; then PACKAGE_READY=1; break; fi;
+              echo "Package manager not ready (attempt $attempt/30); waiting 5 seconds...";
+              sleep 5;
+            done;
+            if [ "$PACKAGE_READY" -ne 1 ]; then echo "::error::Android package manager did not become available."; adb shell getprop; adb logcat -d -t 3000 | grep -iE "system_server|PackageManager|FATAL EXCEPTION" | tail -n 160 || true; exit 1; fi;
             echo "Installing APK: $APK";
-            adb install "$APK";
+            adb install --no-streaming "$APK";
             adb shell monkey -p com.omnihub.social 1;
             sleep 8;
             adb shell pidof com.omnihub.social;
