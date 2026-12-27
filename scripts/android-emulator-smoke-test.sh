@@ -163,8 +163,9 @@ for attempt in $(seq 1 12); do
   [[ -f "$tap_status" ]] && { echo "Update prompt tap command completed."; break; }
   if ! timeout 5s adb get-state >/dev/null 2>&1; then
     echo "::error::Android emulator disconnected while activating the update prompt."
+    echo "Tap output:"
     cat "$tap_log" 2>/dev/null || true
-    adb logcat -d -t 4000 2>/dev/null | tail -n 220 || true
+    echo "Tap process status: $(cat "$tap_status" 2>/dev/null || echo still-running)"
     exit 1
   fi
   sleep 1
@@ -176,6 +177,11 @@ fi
 echo "Waiting for Android's real package installer handoff..."
 INSTALLER_READY=0
 for attempt in $(seq 1 150); do
+  if ! timeout 5s adb get-state >/dev/null 2>&1; then
+    echo "::error::Android emulator disconnected while the updater was running."
+    echo "The failure is an emulator/device loss, not a 150-second updater timeout."
+    exit 1
+  fi
   RESUMED="$(adb shell dumpsys activity activities 2>/dev/null | grep -E 'mResumedActivity|topResumedActivity' | head -n 2 | tr -d '\r' || true)"
   if printf '%s' "$RESUMED" | grep -Eqi 'packageinstaller|permissioncontroller'; then
     INSTALLER_READY=1
