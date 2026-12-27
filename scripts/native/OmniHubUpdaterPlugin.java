@@ -126,61 +126,78 @@ public class OmniHubUpdaterPlugin extends Plugin {
         } catch (Exception e) { call.reject("Could not read download status.", e); }
     }
 
+    // One native verification path is shared by the explicit verify call and the
+    // installer entry point. Never trust a JavaScript-only "verified" flag.
+    private com.getcapacitor.JSObject verifyApk(long id, String rawHash,
+            String expectedPackage, String expectedVersion) throws Exception {
+        String expectedHash = rawHash == null ? "" : rawHash.replaceFirst("(?i)^sha256:", "").toLowerCase(java.util.Locale.ROOT);
+        if (id < 0) throw new Exception("Invalid download ID.");
+        if (!expectedHash.matches("^[a-f0-9]{64}$")) throw new Exception("The official release checksum is missing or invalid.");
+        if (!"com.omnihub.social".equals(expectedPackage)) throw new Exception("Unexpected OmniHub package identity.");
+        if (expectedVersion == null || !expectedVersion.matches("^[0-9]+\\.[0-9]+\\.[0-9]+$")) throw new Exception("The expected release version is missing or invalid.");
+
+        File apk = downloadedFile(id);
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        try (FileInputStream input = new FileInputStream(apk)) {
+            byte[] buffer = new byte[65536]; int count;
+            while ((count = input.read(buffer)) != -1) digest.update(buffer, 0, count);
+        }
+        StringBuilder hash = new StringBuilder();
+        for (byte b : digest.digest()) hash.append(String.format(java.util.Locale.ROOT, "%02x", b));
+        if (!expectedHash.contentEquals(hash)) throw new Exception("APK checksum verification failed.");
+
+        PackageManager pm = getContext().getPackageManager();
+        int archiveFlags = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P
+            ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
+        PackageInfo info = pm.getPackageArchiveInfo(apk.getAbsolutePath(), archiveFlags);
+        if (info == null || !expectedPackage.equals(info.packageName)) throw new Exception("APK package identity verification failed.");
+        if (!expectedVersion.equals(info.versionName)) throw new Exception("APK version verification failed.");
+
+        PackageInfo installed = pm.getPackageInfo(expectedPackage, archiveFlags);
+        String downloadedCert = signingCertificateSha256(info);
+        String installedCert = signingCertificateSha256(installed);
+        if (!MessageDigest.isEqual(downloadedCert.getBytes(java.nio.charset.StandardCharsets.US_ASCII),
+                installedCert.getBytes(java.nio.charset.StandardCharsets.US_ASCII))) {
+            throw new Exception("APK signing certificate does not match the installed OmniHub app. Installation was blocked to protect your existing app.");
+        }
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+            if (info.getLongVersionCode() <= installed.getLongVersionCode()) throw new Exception("This update is not newer than the installed OmniHub version.");
+        } else if (info.versionCode <= installed.versionCode) {
+            throw new Exception("This update is not newer than the installed OmniHub version.");
+        }
+
+        com.getcapacitor.JSObject result = new com.getcapacitor.JSObject();
+        result.put("verified", true);
+        result.put("sha256", hash.toString());
+        result.put("packageName", info.packageName);
+        result.put("versionName", info.versionName);
+        result.put("signingCertificateSha256", downloadedCert);
+        return result;
+    }
+
     @PluginMethod
     public void verifyDownload(PluginCall call) {
-        long id = call.getLong("downloadId", -1L);
-        String expectedHash = call.getString("expectedSha256", "").replace("sha256:", "").toLowerCase();
-        String expectedPackage = call.getString("expectedPackageName", "com.omnihub.social");
-        String expectedVersion = call.getString("expectedVersion", "");
         try {
-            if (!expectedHash.matches("^[a-f0-9]{64}$")) throw new Exception("The official release checksum is missing or invalid.");
-            File apk = downloadedFile(id);
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            try (FileInputStream input = new FileInputStream(apk)) {
-                byte[] buffer = new byte[65536]; int count;
-                while ((count = input.read(buffer)) != -1) digest.update(buffer, 0, count);
-            }
-            StringBuilder hash = new StringBuilder();
-            for (byte b : digest.digest()) hash.append(String.format("%02x", b));
-            if (!expectedHash.contentEquals(hash)) throw new Exception("APK checksum verification failed.");
-            PackageManager pm = getContext().getPackageManager();
-            int archiveFlags = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P
-                ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
-            PackageInfo info = pm.getPackageArchiveInfo(apk.getAbsolutePath(), archiveFlags);
-            if (info == null || !expectedPackage.equals(info.packageName)) throw new Exception("APK package identity verification failed.");
-            if (expectedVersion.isEmpty() || !expectedVersion.equals(info.versionName)) throw new Exception("APK version verification failed.");
-
-            // Android will reject a different signing key at install time. Detect it
-            // before opening the installer so users get a precise, safe error.
-            PackageInfo installed = pm.getPackageInfo(expectedPackage,
-                android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P
-                    ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES);
-            String downloadedCert = signingCertificateSha256(info);
-            String installedCert = signingCertificateSha256(installed);
-            if (!MessageDigest.isEqual(downloadedCert.getBytes(java.nio.charset.StandardCharsets.US_ASCII),
-                    installedCert.getBytes(java.nio.charset.StandardCharsets.US_ASCII))) {
-                throw new Exception("APK signing certificate does not match the installed OmniHub app. Installation was blocked to protect your existing app.");
-            }
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
-                if (info.getLongVersionCode() <= installed.getLongVersionCode()) {
-                    throw new Exception("This update is not newer than the installed OmniHub version.");
-                }
-            } else if (info.versionCode <= installed.versionCode) {
-                throw new Exception("This update is not newer than the installed OmniHub version.");
-            }
-
-            com.getcapacitor.JSObject result = new com.getcapacitor.JSObject();
-            result.put("verified", true); result.put("sha256", hash.toString());
-            result.put("packageName", info.packageName); result.put("versionName", info.versionName);
-            result.put("signingCertificateSha256", downloadedCert);
+            com.getcapacitor.JSObject result = verifyApk(
+                call.getLong("downloadId", -1L),
+                call.getString("expectedSha256"),
+                call.getString("expectedPackageName"),
+                call.getString("expectedVersion")
+            );
             call.resolve(result);
-        } catch (Exception e) { call.reject("OmniHub update verification failed: " + e.getMessage(), e); }
+        } catch (Exception e) {
+            call.reject("OmniHub update verification failed: " + e.getMessage(), e);
+        }
     }
 
     @PluginMethod
     public void installApk(PluginCall call) {
         long id = call.getLong("downloadId", -1L);
         try {
+            // Re-hash and re-check package, version, signing certificate and
+            // monotonic versionCode at the native installation boundary.
+            verifyApk(id, call.getString("expectedSha256"),
+                call.getString("expectedPackageName"), call.getString("expectedVersion"));
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O &&
                 !getContext().getPackageManager().canRequestPackageInstalls()) {
                 Intent settings = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
