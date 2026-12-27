@@ -22,7 +22,14 @@ fi
 # The upstream action starts this executable with '&' and does not wait for it.
 # Replace only this ephemeral runner's SDK entry point with a wrapper that
 # remains alive until the real emulator exits and records its exact exit code.
-mv "$EMULATOR_BIN" "$REAL_BIN"
+if [[ -L "$EMULATOR_BIN" ]]; then
+  # Preserve the resolved executable if the SDK entry point is a symlink.
+  cp -L "$EMULATOR_BIN" "$REAL_BIN"
+  chmod --reference="$EMULATOR_BIN" "$REAL_BIN"
+  rm "$EMULATOR_BIN"
+else
+  mv "$EMULATOR_BIN" "$REAL_BIN"
+fi
 cat > "$EMULATOR_BIN" <<'WRAPPER'
 #!/usr/bin/env bash
 set +e
