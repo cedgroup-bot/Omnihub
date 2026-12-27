@@ -182,11 +182,12 @@ fi
 
 
 # Exercise the real signed-release updater, not the debug-signed APK.
-# v1.0.8 is the previous official release; the app must fetch and verify v1.0.9.
-BASE_APK="/tmp/OmniHub-v1.0.8.apk"
-BASE_URL="https://github.com/cedgroup-bot/Omnihub/releases/download/v1.0.8/OmniHub-v1.0.8.apk"
-BASE_SHA256="c5574d2d09b7d2d6fcb7391ff3887cc12e5024587db86763d2939e83d8ff16ba"
+# Install the fixed previous signed release; resolve the update target dynamically
+# from the current GitHub latest-release metadata so the smoke test does not stale.
 BASE_VERSION="1.0.8"
+BASE_APK="/tmp/OmniHub-v$BASE_VERSION.apk"
+BASE_URL="https://github.com/cedgroup-bot/Omnihub/releases/download/v$BASE_VERSION/OmniHub-v$BASE_VERSION.apk"
+BASE_SHA256="c5574d2d09b7d2d6fcb7391ff3887cc12e5024587db86763d2939e83d8ff16ba"
 LATEST_RELEASE_API="https://api.github.com/repos/cedgroup-bot/Omnihub/releases/latest"
 LATEST_RELEASE_JSON="$DIAG_DIR/latest-release.json"
 
@@ -416,7 +417,6 @@ DOWNLOAD_FILE_SEEN=0
 DOWNLOAD_COMPLETED=0
 APK_VERIFIED=0
 INSTALLER_FOREGROUND=0
-INSTALLER_FOREGROUND=0
 PREVIOUS_REMOTE_SIZE=""
 REMOTE_APK=""
 REMOTE_SIZE=""
@@ -495,11 +495,11 @@ fi
 
 # Do not confirm installation in CI; verify the old install remains intact.
 INSTALLED_VERSION="$(timeout --kill-after=2s 8s adb shell dumpsys package "$PACKAGE" | sed -n 's/.*versionName=//p' | head -n 1 | tr -d '\r')"
-if [[ "$INSTALLED_VERSION" != "1.0.8" ]]; then
-  echo "::error::Unexpected installed version before user confirmation: $INSTALLED_VERSION"
+if [[ "$INSTALLED_VERSION" != "$BASE_VERSION" ]]; then
+  echo "::error::Unexpected installed version before user confirmation: $INSTALLED_VERSION (expected $BASE_VERSION)"
   exit 1
 fi
 
-echo "SUCCESS: signed v1.0.8 performed in-app v1.0.9 download, native verification, and Android installer handoff. User confirmation was intentionally not automated."
+echo "SUCCESS: signed v$BASE_VERSION downloaded and verified v$UPDATE_VERSION, then opened Android's installer. User confirmation was intentionally not automated."
 echo "SUCCESS: OmniHub installed, launched, and remained in the foreground on Android API 34."
 
