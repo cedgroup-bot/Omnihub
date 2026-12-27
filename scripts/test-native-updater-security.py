@@ -39,6 +39,11 @@ require("expectedSha256" in install_body,
 require("signingCertificateSha256" in java and "getLongVersionCode()" in java,
         "verification checks installed signing identity and monotonic versionCode")
 
+start_download = java[java.find("public void startDownload(PluginCall call)"):java.find("@PluginMethod", java.find("public void startDownload(PluginCall call)") + 1)]
+require("Invalid update APK filename." in start_download and
+        "fileName.matches(\"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$\")" in start_download,
+        "download destination filename rejects path separators and traversal input")
+
 calls = re.findall(r"OmniHubUpdater\.installApk\(\{([^}]*)\}\)", js)
 require(len(calls) == 2, "both normal and permission-retry installer paths are present")
 require(all("expectedSha256:asset.digest" in call and
