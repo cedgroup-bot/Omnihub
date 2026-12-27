@@ -62,7 +62,21 @@ echo "Resolving launcher activity..."
 LAUNCHER="$(adb shell cmd package resolve-activity --brief "$PACKAGE" 2>/dev/null | tr -d '\r' | grep -F "$PACKAGE/" | tail -n 1 || true)"
 [[ -n "$LAUNCHER" ]] || fail "Could not resolve OmniHub launcher activity."
 
-echo "Launching upgraded OmniHub..."
+echo "Stopping any process left by installation before launch verification..."
+adb shell am force-stop "$PACKAGE"
+STOPPED=0
+for attempt in $(seq 1 15); do
+  if [[ -z "$(adb shell pidof "$PACKAGE" 2>/dev/null | tr -d '\r' || true)" ]]; then
+    STOPPED=1
+    break
+  fi
+  sleep 1
+done
+[[ "$STOPPED" -eq 1 ]] || fail "Could not stop the pre-launch OmniHub process; refusing to accept a stale PID as a launch pass."
+
+# Isolate launch diagnostics from install-time and emulator-boot noise.
+adb logcat -c 2>/dev/null || true
+echo "Launching upgraded OmniHub from a stopped state..."
 START_OUTPUT="$(adb shell am start -W -n "$LAUNCHER" 2>&1 | tr -d '\r' || true)"
 printf '%s\n' "$START_OUTPUT"
 
@@ -77,6 +91,12 @@ for attempt in $(seq 1 30); do
     APP_RUNNING=1
     echo "OmniHub is running and resumed (attempt $attempt/30, PID $PID)."
     break
+  fi
+  if [[ "$attempt" -eq 10 || "$attempt" -eq 20 || "$attempt" -eq 30 ]]; then
+    echo "Launch diagnostic snapshot ($attempt/30):"
+    adb shell pidof "$PACKAGE" 2>/dev/null || true
+    adb shell dumpsys activity activities 2>/dev/null | grep -E 'mResumedActivity|topResumedActivity' | tail -n 8 || true
+    adb logcat -d -t 500 2>/dev/null | grep -Ei 'AndroidRuntime|FATAL EXCEPTION|Process .*died|chromium|Capacitor|omnihub' | tail -n 60 || true
   fi
   echo "Waiting for OmniHub process/activity (attempt $attempt/30)..."
   sleep 3
