@@ -5,7 +5,46 @@ WORKSPACE="${GITHUB_WORKSPACE:-$(pwd)}"
 ANDROID_DIR="$WORKSPACE/android"
 APK="$ANDROID_DIR/app/build/outputs/apk/debug/app-debug.apk"
 PACKAGE="com.omnihub.social"
-LOG_FILE="${RUNNER_TEMP:-/tmp}/omnihub-emulator-logcat.txt"
+DIAG_DIR="$WORKSPACE/omnihub-emulator-diagnostics"
+LOG_FILE="$DIAG_DIR/launch-logcat.txt"
+LIVE_LOG_FILE="$DIAG_DIR/live-logcat.txt"
+mkdir -p "$DIAG_DIR"
+LOGCAT_PID=""
+
+collect_failure_diagnostics() {
+  status=$?
+  if [[ "$status" -ne 0 ]]; then
+    {
+      echo "exit_code=$status"
+      date -Is
+      echo "=== host memory ==="
+      free -h || true
+      echo "=== emulator / adb processes ==="
+      ps -eo pid,ppid,stat,rss,etime,args | grep -E '[e]mulator|[q]emu|[a]db' || true
+      echo "=== KVM ==="
+      ls -l /dev/kvm 2>&1 || true
+      echo "=== host OOM evidence ==="
+      (sudo dmesg -T 2>/dev/null || dmesg -T 2>/dev/null || true) | grep -iE 'out of memory|oom-kill|killed process|memory cgroup' | tail -n 60 || true
+    } > "$DIAG_DIR/host-state.txt"
+    if timeout 5s adb get-state >/dev/null 2>&1; then
+      timeout 10s adb exec-out screencap -p > "$DIAG_DIR/failure-screen.png" 2>/dev/null || true
+      timeout 10s adb shell dumpsys activity activities > "$DIAG_DIR/activity-state.txt" 2>&1 || true
+      timeout 10s adb logcat -d -b all -t 6000 > "$DIAG_DIR/failure-logcat.txt" 2>&1 || true
+    else
+      echo "ADB device unavailable during failure capture." > "$DIAG_DIR/adb-disconnected.txt"
+    fi
+    echo "::group::Android emulator failure diagnostics"
+    cat "$DIAG_DIR/host-state.txt" 2>/dev/null || true
+    tail -n 180 "$LIVE_LOG_FILE" 2>/dev/null || true
+    echo "::endgroup::"
+  fi
+  if [[ -n "$LOGCAT_PID" ]]; then
+    kill "$LOGCAT_PID" 2>/dev/null || true
+    wait "$LOGCAT_PID" 2>/dev/null || true
+  fi
+}
+trap collect_failure_diagnostics EXIT
+
 
 echo "Workspace: $WORKSPACE"
 test -d "$ANDROID_DIR" || { echo "::error::Android project directory missing: $ANDROID_DIR"; exit 1; }
@@ -48,8 +87,10 @@ if [[ "$PACKAGE_READY" -ne 1 ]]; then
   exit 1
 fi
 
-# Start with a clean app log so diagnostics belong to this launch attempt.
+# Capture Android logs continuously so a disappearing emulator leaves evidence.
 adb logcat -c || true
+adb logcat -b all -v threadtime > "$LIVE_LOG_FILE" 2>&1 &
+LOGCAT_PID=$!
 echo "Installing debug APK..."
 adb install --no-streaming -r "$APK"
 
@@ -58,7 +99,7 @@ LAUNCHER="$(adb shell cmd package resolve-activity --brief "$PACKAGE" 2>/dev/nul
 if [[ -z "$LAUNCHER" ]]; then
   echo "::error::Android could not resolve a launcher activity for $PACKAGE."
   adb shell dumpsys package "$PACKAGE" | tail -n 180 || true
-  adb logcat -d -t 2500 | tail -n 250 || true
+  timeout 10s adb logcat -d -t 2500 | tail -n 250 || true
   exit 1
 fi
 echo "Resolved launcher: $LAUNCHER"
@@ -69,7 +110,7 @@ echo "Launching OmniHub with Activity Manager..."
 START_OUTPUT="$(adb shell am start -W -n "$LAUNCHER" 2>&1 | tr -d '\r')" || {
   echo "::error::Activity Manager failed to launch OmniHub."
   printf '%s\n' "$START_OUTPUT"
-  adb logcat -d -t 3000 | tail -n 300 || true
+  timeout 10s adb logcat -d -t 3000 | tail -n 300 || true
   exit 1
 }
 printf '%s\n' "$START_OUTPUT"
@@ -92,7 +133,7 @@ for attempt in $(seq 1 30); do
   sleep 2
 done
 
-adb logcat -d -t 5000 > "$LOG_FILE" || true
+timeout 10s adb logcat -d -t 5000 > "$LOG_FILE" || true
 if [[ "$APP_READY" -ne 1 ]]; then
   echo "::error::OmniHub did not reach a stable foreground state after launch."
   echo "Process: ${PID:-<not running>}"
@@ -127,14 +168,112 @@ adb uninstall "$PACKAGE"
 adb install --no-streaming "$BASE_APK"
 adb shell appops set "$PACKAGE" REQUEST_INSTALL_PACKAGES allow
 
-echo "Launching signed v1.0.8 app..."
-adb shell monkey -p "$PACKAGE" -c android.intent.category.LAUNCHER 1 >/dev/null
-# v1.0.8 automatically checks GitHub shortly after launch. Since v1.0.9
-# is the latest release, that check opens the real update modal by itself.
-# Do not navigate to More or run UIAutomator text matching here: Android
-# exposes the Capacitor WebView as one opaque accessibility node.
+echo "Resolving signed-release launcher activity..."
+SIGNED_LAUNCHER="$(timeout 15s adb shell cmd package resolve-activity --brief "$PACKAGE" 2>/dev/null | tr -d '\r' | grep -F "$PACKAGE/" | tail -n 1 || true)"
+if [[ -z "$SIGNED_LAUNCHER" ]]; then
+  echo "::error::Android could not resolve the signed v1.0.8 launcher activity."
+  exit 1
+fi
+echo "Launching signed v1.0.8 through Activity Manager: $SIGNED_LAUNCHER"
+SIGNED_START="$(timeout 20s adb shell am start -W -n "$SIGNED_LAUNCHER" 2>&1 | tr -d '\r')" || {
+  echo "::error::Signed v1.0.8 Activity Manager launch failed."
+  printf '%s\n' "$SIGNED_START"
+  exit 1
+}
+printf '%s\n' "$SIGNED_START"
+if ! printf '%s\n' "$SIGNED_START" | grep -q '^Status: ok
+
+screen_size="$(adb shell wm size | sed -n 's/.*: *\([0-9]*\)x\([0-9]*\).*/\1 \2/p' | tail -n 1)"
+read -r screen_w screen_h <<< "$screen_size"
+if [[ -z "${screen_w:-}" || -z "${screen_h:-}" || "$screen_w" -lt 600 || "$screen_h" -lt 1000 ]]; then
+  echo "::error::Unexpected emulator screen size: ${screen_size:-unknown}"
+  exit 1
+fi
+
+# The update prompt is a centered CSS modal. Keep the tap synchronous and
+# bounded so an orphaned adb shell cannot hide emulator transport failures.
+screen_size="$(timeout 10s adb shell wm size | sed -n 's/.*: *\\([0-9]*\\)x\\([0-9]*\\).*/\\1 \\2/p' | tail -n 1)"
+read -r screen_w screen_h <<< "$screen_size"
+if [[ -z "$screen_w" || -z "$screen_h" || "$screen_w" -lt 600 || "$screen_h" -lt 1000 ]]; then
+  echo "::error::Unexpected emulator screen size: $screen_size"
+  exit 1
+fi
+tap_x=$((screen_w * 80 / 100))
+tap_y=$((screen_h * 70 / 100))
+echo "Tapping update dialog primary action at $tap_x,$tap_y on $screen_w x $screen_h..."
+timeout 15s adb shell input tap "$tap_x" "$tap_y"
+
+echo "Waiting for Android's real package installer handoff..."
+INSTALLER_READY=0
+for attempt in $(seq 1 120); do
+  if ! timeout 5s adb get-state >/dev/null 2>&1; then
+    echo "::error::Android emulator disconnected while the updater was running."
+    echo "The failure is an emulator/device loss, not a 150-second updater timeout."
+    exit 1
+  fi
+  RESUMED="$(adb shell dumpsys activity activities 2>/dev/null | grep -E 'mResumedActivity|topResumedActivity' | head -n 2 | tr -d '\r' || true)"
+  if printf '%s' "$RESUMED" | grep -Eqi 'packageinstaller|permissioncontroller'; then
+    INSTALLER_READY=1
+    echo "Android package installer opened after updater download and verification (attempt $attempt)."
+    printf '%s\n' "$RESUMED"
+    break
+  fi
+  if (( attempt % 10 == 0 )); then
+    echo "Updater still processing (attempt $attempt/150)..."
+    adb shell pidof "$PACKAGE" || true
+  fi
+  sleep 1
+done
+
+if [[ "$INSTALLER_READY" -ne 1 ]]; then
+  echo "::error::Updater did not hand off to Android's package installer."
+  timeout 10s adb logcat -d -t 6000 | grep -iE -A 30 -B 8 "$PACKAGE|DownloadManager|PackageInstaller|FATAL EXCEPTION|AndroidRuntime" | tail -n 350 || true
+  adb shell dumpsys activity activities | tail -n 200 || true
+  exit 1
+fi
+
+# Do not confirm installation in CI; verify the old install remains intact.
+INSTALLED_VERSION="$(adb shell dumpsys package "$PACKAGE" | sed -n 's/.*versionName=//p' | head -n 1 | tr -d '\r')"
+if [[ "$INSTALLED_VERSION" != "1.0.8" ]]; then
+  echo "::error::Unexpected installed version before user confirmation: $INSTALLED_VERSION"
+  exit 1
+fi
+
+echo "SUCCESS: signed v1.0.8 performed in-app v1.0.9 download, native verification, and Android installer handoff. User confirmation was intentionally not automated."
+echo "SUCCESS: OmniHub installed, launched, and remained in the foreground on Android API 34."
+
+; then
+  echo "::error::Android did not confirm the signed v1.0.8 activity launch."
+  exit 1
+fi
+
+echo "Waiting for signed v1.0.8 to remain in the foreground..."
+SIGNED_READY=0
+for attempt in $(seq 1 20); do
+  SIGNED_PID="$(timeout 8s adb shell pidof "$PACKAGE" 2>/dev/null | tr -d '\r' || true)"
+  SIGNED_RESUMED="$(timeout 8s adb shell dumpsys activity activities 2>/dev/null | grep -E 'mResumedActivity|topResumedActivity' | grep -F "$PACKAGE" | head -n 1 || true)"
+  if [[ -n "$SIGNED_PID" && -n "$SIGNED_RESUMED" ]]; then
+    SIGNED_READY=1
+    echo "Signed v1.0.8 is foregrounded (PID $SIGNED_PID; attempt $attempt)."
+    break
+  fi
+  if ! timeout 5s adb get-state >/dev/null 2>&1; then
+    echo "::error::Android emulator disconnected while signed v1.0.8 was starting."
+    exit 1
+  fi
+  sleep 1
+done
+if [[ "$SIGNED_READY" -ne 1 ]]; then
+  echo "::error::Signed v1.0.8 did not remain in the foreground."
+  exit 1
+fi
+
+# v1.0.8 automatically checks GitHub shortly after launch. The published
+# v1.0.9 release should therefore open the real update confirmation modal.
+# UIAutomator text lookup is intentionally avoided for the opaque WebView.
 echo "Waiting for the signed-release automatic update check..."
 sleep 8
+timeout 10s adb exec-out screencap -p > "$DIAG_DIR/signed-update-prompt.png"
 
 screen_size="$(adb shell wm size | sed -n 's/.*: *\([0-9]*\)x\([0-9]*\).*/\1 \2/p' | tail -n 1)"
 read -r screen_w screen_h <<< "$screen_size"
@@ -200,7 +339,7 @@ done
 
 if [[ "$INSTALLER_READY" -ne 1 ]]; then
   echo "::error::Updater did not hand off to Android's package installer."
-  adb logcat -d -t 6000 | grep -iE -A 30 -B 8 "$PACKAGE|DownloadManager|PackageInstaller|FATAL EXCEPTION|AndroidRuntime" | tail -n 350 || true
+  timeout 10s adb logcat -d -t 6000 | grep -iE -A 30 -B 8 "$PACKAGE|DownloadManager|PackageInstaller|FATAL EXCEPTION|AndroidRuntime" | tail -n 350 || true
   adb shell dumpsys activity activities | tail -n 200 || true
   exit 1
 fi
