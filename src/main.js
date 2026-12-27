@@ -11,6 +11,7 @@ const UPDATE_API='https://api.github.com/repos/cedgroup-bot/Omnihub/releases/lat
 let latestRelease=null,updateCheckError='';
 const compareVersions=(a,b)=>{const x=String(a).replace(/^v/i,'').split('.').map(Number),y=String(b).replace(/^v/i,'').split('.').map(Number);for(let i=0;i<3;i++){if((x[i]||0)>(y[i]||0))return 1;if((x[i]||0)<(y[i]||0))return -1}return 0};
 async function installLatestUpdate(release){
+ if(S.updateProgress){notify('An OmniHub update is already in progress.');return;}
  const version=String(release.tag_name||'').replace(/^v/i,'');
  const asset=(release.assets||[]).find(a=>a.name==='OmniHub-v'+version+'.apk');
  if(!asset||!asset.browser_download_url||!/^sha256:[a-f0-9]{64}$/i.test(asset.digest||'')){
@@ -33,8 +34,10 @@ async function installLatestUpdate(release){
    await new Promise(resolve=>setTimeout(resolve,650));
    const status=await OmniHubUpdater.getDownloadStatus({downloadId});
    const total=Number(status.totalBytes)||0,downloaded=Number(status.downloadedBytes)||0;
-   S.updateProgress={status:'Downloading OmniHub v'+version+'…',percent:total>0?Math.min(100,downloaded/total*100):0,downloadedBytes:downloaded,totalBytes:total,indeterminate:total<=0};render();
+   const pausedMessage=status.status==='paused'?(status.reason||'Android has temporarily paused the download.'):'Downloading OmniHub v'+version+'…';
+   S.updateProgress={status:pausedMessage,percent:total>0?Math.min(100,downloaded/total*100):0,downloadedBytes:downloaded,totalBytes:total,indeterminate:total<=0,paused:status.status==='paused'};render();
    if(status.status==='failed')throw new Error(status.reason||'Android download failed.');
+   if(status.status==='unknown')throw new Error('Android returned an unknown download state. Please retry.');
    if(status.status==='successful'){finalStatus=status;break;}
   }
   if(!finalStatus)throw new Error('The download timed out. Check your connection and retry.');
