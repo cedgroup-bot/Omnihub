@@ -23,7 +23,7 @@ jobs:
         run: npm run build
       - name: Add Android platform
         run: npx cap add android
-      - name: Configure native in-app APK updater
+      - name: Run Android installer security guard
         run: python3 scripts/configure-native-updater.py
       - name: Generate OmniHub brand assets
         run: npm run brand:assets
