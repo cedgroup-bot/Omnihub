@@ -80,6 +80,11 @@ require("Android still reports that install permission is disabled." in js and
         "openModal('Allow OmniHub to install updates'" in js and
         "continueInstall,'Continue'" in js,
         "permission retry keeps the Continue prompt available until Android grants install permission")
+require("data-action=\"modal-cancel\"" in js and
+        "function openModal(title,body,fn,ok,cancel)" in js and
+        "cancelPendingUpdate" in js and
+        "Update cancelled. Your installed app was not changed." in js,
+        "cancelling the install-permission prompt removes the pending download and clears the update overlay")
 permission_retry = js[js.find("if(installResult?.needsPermission)"):js.find("notify('APK verified. Complete the update in Android’s installer.')")]
 require("OmniHubUpdater.cancelDownload({downloadId})" in permission_retry and
         "catch(cleanupError)" in permission_retry,
