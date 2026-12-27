@@ -1,1 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#17102f"/><stop offset="1" stop-color="#050713"/></linearGradient><linearGradient id="v" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#f1ddff"/><stop offset=".42" stop-color="#b78aff"/><stop offset="1" stop-color="#6424e8"/></linearGradient><linearGradient id="o"><stop stop-color="#6b28ff"/><stop offset=".5" stop-color="#f0caff"/><stop offset="1" stop-color="#8a36ff"/></linearGradient></defs><rect width="512" height="512" rx="112" fill="url(#bg)"/><circle cx="256" cy="267" r="156" fill="none" stroke="#7e35ff" stroke-width="5" opacity=".25"/><path d="M204 139l-15-30 28 15 20-37 20 37 29-15-17 31" fill="#ffd98a" stroke="#fff0c6" stroke-width="6" stroke-linejoin="round"/><path d="M256 150a119 119 0 1 0 0 238 119 119 0 0 0 0-238zm0 43a76 76 0 1 1 0 152 76 76 0 0 1 0-152z" fill="url(#v)" fill-rule="evenodd"/><ellipse cx="256" cy="274" rx="190" ry="54" transform="rotate(-20 256 274)" fill="none" stroke="url(#o)" stroke-width="19"/><path d="M83 338c80-67 235-127 348-131" fill="none" stroke="#f5eaff" stroke-width="5" opacity=".75"/><path d="M390 118l12 24 26 4-19 18 4 26-23-13-23 13 5-26-20-18 27-4z" fill="#c79aff"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<defs>
+ <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#171638"/><stop offset=".55" stop-color="#10162b"/><stop offset="1" stop-color="#07121d"/></linearGradient>
+ <linearGradient id="orbit" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#a78bfa"/><stop offset=".52" stop-color="#65e6ef"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient>
+ <linearGradient id="core" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ffffff"/><stop offset=".48" stop-color="#c8f7ff"/><stop offset="1" stop-color="#a78bfa"/></linearGradient>
+ <radialGradient id="glow"><stop stop-color="#8060ff" stop-opacity=".55"/><stop offset="1" stop-color="#8060ff" stop-opacity="0"/></radialGradient>
+</defs>
+<rect width="512" height="512" rx="116" fill="url(#bg)"/>
+<circle cx="256" cy="256" r="190" fill="url(#glow)"/>
+<circle cx="256" cy="256" r="150" fill="none" stroke="#8b7cff" stroke-opacity=".13" stroke-width="2"/>
+<ellipse cx="256" cy="256" rx="184" ry="78" transform="rotate(-34 256 256)" fill="none" stroke="url(#orbit)" stroke-width="19" stroke-linecap="round"/>
+<ellipse cx="256" cy="256" rx="184" ry="78" transform="rotate(34 256 256)" fill="none" stroke="url(#orbit)" stroke-width="8" stroke-opacity=".58"/>
+<circle cx="256" cy="256" r="76" fill="#11172b" stroke="#d7d4ff" stroke-opacity=".25" stroke-width="3"/>
+<path d="M214 294V218h20l22 31 22-31h20v76h-22v-42l-20 27-20-27v42z" fill="url(#core)"/>
+<circle cx="100" cy="151" r="13" fill="#72e8ef"/><circle cx="406" cy="357" r="12" fill="#b99aff"/>
+<path d="M383 113l8 17 18 3-13 12 3 18-16-9-16 9 3-18-13-12 18-3z" fill="#fff" opacity=".9"/>
+</svg>
