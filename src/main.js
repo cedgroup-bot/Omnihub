@@ -32,7 +32,7 @@ async function installLatestUpdate(release){
   activeDownloadId=downloadId;
   if(!/^[1-9][0-9]*$/.test(downloadId))throw new Error('Android did not return a valid download ID. Please retry.');
   let finalStatus=null,deadline=Date.now()+15*60*1000;
-  while(Date.now()<deadline){
+  while(true){
    // Android may suspend WebView timers while OmniHub is backgrounded.
    // Do not let that background time expire the download's foreground timeout.
    if(document.visibilityState==='hidden'){
@@ -48,6 +48,7 @@ async function installLatestUpdate(release){
     });
     deadline=Date.now()+15*60*1000;
    }
+   if(Date.now()>=deadline)break;
    await new Promise(resolve=>setTimeout(resolve,650));
    if(document.visibilityState==='hidden')continue;
    const status=await OmniHubUpdater.getDownloadStatus({downloadId});
