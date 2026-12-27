@@ -6,6 +6,7 @@ import re
 java = Path("scripts/native/OmniHubUpdaterPlugin.java").read_text()
 js = Path("src/main.js").read_text()
 smoke = Path("scripts/android-emulator-smoke-test.sh").read_text()
+workflow = Path(".github/workflows/android-debug.yml").read_text()
 
 def require(condition, message):
     if not condition:
@@ -97,5 +98,12 @@ require("uiautomator dump" in smoke and
         "INSTALLER_FOREGROUND=1" in smoke and
         "screen_w" not in smoke and "screen_h" not in smoke,
         "updater smoke test locates the named CTA, verifies published APK bytes and confirms installer handoff without fixed coordinates")
+
+require("appops set" in smoke and "appops get" in smoke and
+        "REQUEST_INSTALL_PACKAGES" in smoke,
+        "CI grants and verifies the signed app's install-source permission before updater coverage")
+require("target: default" in workflow and "target: google_apis" not in workflow and
+        "host-runner-state.txt" in workflow and "emu-crash-*" in workflow,
+        "debug emulator matches the stable release system image and persists host crashpad diagnostics")
 
 print("Native updater security regression checks passed.")
