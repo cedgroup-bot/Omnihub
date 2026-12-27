@@ -274,28 +274,68 @@ except Exception:
     raise SystemExit(2)
 
 parents = {child: node for node in root.iter() for child in node}
+nodes = list(root.iter())
 targets = {"download & install", "download and install"}
+bounds_pattern = re.compile(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]")
 
 def normalized(value):
     return " ".join((value or "").split()).strip().lower()
 
-for node in root.iter():
+# Derive the display area from the hierarchy itself. Do not accept a clickable
+# WebView/dialog ancestor whose center would land outside the actual CTA.
+screen_right = 0
+screen_bottom = 0
+for item in nodes:
+    match = bounds_pattern.fullmatch(item.attrib.get("bounds", ""))
+    if match:
+        _, _, right, bottom = map(int, match.groups())
+        screen_right = max(screen_right, right)
+        screen_bottom = max(screen_bottom, bottom)
+screen_area = screen_right * screen_bottom
+if screen_area <= 0:
+    raise SystemExit(3)
+
+def usable_bounds(item):
+    match = bounds_pattern.fullmatch(item.attrib.get("bounds", ""))
+    if not match:
+        return None
+    left, top, right, bottom = map(int, match.groups())
+    width = right - left
+    height = bottom - top
+    area = width * height
+    if width <= 0 or height <= 0:
+        return None
+    if area < screen_area * 0.00001 or area > screen_area * 0.30:
+        return None
+    return left, top, right, bottom
+
+for node in nodes:
     labels = {
         normalized(node.attrib.get("text")),
         normalized(node.attrib.get("content-desc")),
     }
     if not labels.intersection(targets):
         continue
+
+    # Prefer the nearest clickable ancestor with a plausible button-sized area.
     candidate = node
+    selected = None
     while candidate is not None:
-        bounds = candidate.attrib.get("bounds", "")
-        match = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", bounds)
-        if candidate.attrib.get("clickable") == "true" and candidate.attrib.get("enabled", "true") == "true" and match:
-            left, top, right, bottom = map(int, match.groups())
-            if right > left and bottom > top:
-                print((left + right) // 2, (top + bottom) // 2)
-                raise SystemExit(0)
+        if candidate.attrib.get("clickable") == "true" and candidate.attrib.get("enabled", "true") == "true":
+            if usable_bounds(candidate) is not None:
+                selected = candidate
+                break
         candidate = parents.get(candidate)
+
+    # WebView accessibility sometimes marks the text child non-clickable while
+    # still reporting its exact on-screen bounds. Its center remains inside the CTA.
+    if selected is None and usable_bounds(node) is not None:
+        selected = node
+
+    if selected is not None:
+        left, top, right, bottom = usable_bounds(selected)
+        print((left + right) // 2, (top + bottom) // 2)
+        raise SystemExit(0)
 raise SystemExit(1)
 PY
 )" || true
