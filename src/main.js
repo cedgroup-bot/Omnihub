@@ -48,7 +48,7 @@ async function installLatestUpdate(release){
   S.updateProgress=null;
   if(installResult?.needsPermission){
    openModal('Allow OmniHub to install updates','<p class="sub">Android opened the system setting for OmniHub. Enable “Allow from this source”, return to OmniHub, then tap Continue. Android will still ask you to confirm each update.</p>',async()=>{
-    const next=await OmniHubUpdater.installApk({downloadId});
+    const next=await OmniHubUpdater.installApk({downloadId,expectedSha256:asset.digest,expectedPackageName:'com.omnihub.social',expectedVersion:version});
     if(next?.needsPermission)notify('Enable “Allow from this source” to continue.');
     else notify('Android installation confirmation opened.');
    },'Continue');
