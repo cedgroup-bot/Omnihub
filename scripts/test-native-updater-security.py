@@ -92,7 +92,10 @@ require("uiautomator dump" in smoke and
         "download & install" in smoke and
         "Refusing to tap guessed coordinates" in smoke and
         "screen_area * 0.30" in smoke and
+        "Download enqueued;" in smoke and
+        "Download failed;" in smoke and
+        "Installer launch failed;" in smoke and
         "screen_w" not in smoke and "screen_h" not in smoke,
-        "updater smoke test locates the named CTA from accessibility bounds without fixed coordinates")
+        "updater smoke test locates the named CTA and reports each native stage without fixed coordinates")
 
 print("Native updater security regression checks passed.")
