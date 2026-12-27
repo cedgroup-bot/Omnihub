@@ -19,6 +19,7 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -282,6 +283,7 @@ jobs:
       # Do not require /dev/kvm here: the emulator is explicitly configured
       # to permit QEMU TCG on runners without hardware virtualization.
       - name: Upgrade existing OmniHub installation on Android emulator
+        timeout-minutes: 30
         uses: reactivecircus/android-emulator-runner@v2
         env:
           # GitHub-hosted Linux runners may lack KVM; explicitly permit QEMU TCG.
