@@ -86,3 +86,5 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 3072
           script: bash "${{ github.workspace }}/scripts/android-emulator-smoke-test.sh"
+
+# Keep native updater security regression checks in the debug validation path.
