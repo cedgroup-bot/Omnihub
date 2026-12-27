@@ -19,6 +19,8 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm install
+      - name: Audit dependency vulnerabilities
+        run: npm audit --audit-level=high
       - name: Build web app
         run: npm run build
       - name: Add Android platform
