@@ -79,4 +79,12 @@ require("OmniHubUpdater.cancelDownload({downloadId})" in permission_retry and
         "catch(cleanupError)" in permission_retry,
         "permission-retry failures remove the orphaned DownloadManager APK")
 
+require('private static final String TAG = "OmniHubUpdater"' in java and
+        "Download enqueued; id=" in java and
+        "Download completed; id=" in java and
+        "APK verified; version=" in java and
+        "Installer launch requested; version=" in java and
+        "Installer launch failed; id=" in java,
+        "native updater exposes diagnostic checkpoints for download, verification and installer handoff")
+
 print("Native updater security regression checks passed.")
