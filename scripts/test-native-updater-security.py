@@ -57,5 +57,9 @@ require(all("expectedSha256:asset.digest" in call and
             "expectedPackageName:'com.omnihub.social'" in call and
             "expectedVersion:version" in call for call in calls),
         "both JavaScript installer paths pass all native verification inputs")
+require("catch(retryError)" in js and
+        "Installation could not be opened" in js and
+        "Check the install permission and try the update again." in js,
+        "permission-retry installer failures show a recoverable retry action")
 
 print("Native updater security regression checks passed.")
