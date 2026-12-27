@@ -5,6 +5,8 @@ import re
 
 java = Path("scripts/native/OmniHubUpdaterPlugin.java").read_text()
 js = Path("src/main.js").read_text()
+smoke = Path("scripts/android-emulator-smoke-test.sh").read_text()
+workflow = Path(".github/workflows/android-debug.yml").read_text()
 
 def require(condition, message):
     if not condition:
@@ -78,5 +80,30 @@ permission_retry = js[js.find("if(installResult?.needsPermission)"):js.find("not
 require("OmniHubUpdater.cancelDownload({downloadId})" in permission_retry and
         "catch(cleanupError)" in permission_retry,
         "permission-retry failures remove the orphaned DownloadManager APK")
+
+require('private static final String TAG = "OmniHubUpdater"' in java and
+        "Download enqueued; id=" in java and
+        "Download completed; id=" in java and
+        "APK verified; version=" in java and
+        "Installer launch requested; version=" in java and
+        "Installer launch failed; id=" in java,
+        "native updater exposes diagnostic checkpoints for download, verification and installer handoff")
+
+require("uiautomator dump" in smoke and
+        "download & install" in smoke and
+        "Refusing to tap guessed coordinates" in smoke and
+        "screen_area * 0.30" in smoke and
+        "OmniHub-update-v$UPDATE_VERSION-*.apk" in smoke and
+        "sha256sum --check --status" in smoke and
+        "INSTALLER_FOREGROUND=1" in smoke and
+        "screen_w" not in smoke and "screen_h" not in smoke,
+        "updater smoke test locates the named CTA, verifies published APK bytes and confirms installer handoff without fixed coordinates")
+
+require("appops set" in smoke and "appops get" in smoke and
+        "REQUEST_INSTALL_PACKAGES" in smoke,
+        "CI grants and verifies the signed app's install-source permission before updater coverage")
+require("target: default" in workflow and "target: google_apis" not in workflow and
+        "host-runner-state.txt" in workflow and "emu-crash-*" in workflow,
+        "debug emulator matches the stable release system image and persists host crashpad diagnostics")
 
 print("Native updater security regression checks passed.")

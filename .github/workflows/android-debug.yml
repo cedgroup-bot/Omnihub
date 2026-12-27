@@ -95,15 +95,49 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
-          target: google_apis
+          target: default
           arch: x86_64
           profile: pixel_2
-          cores: 2
-          ram-size: 3072M
-          heap-size: 512M
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -no-snapshot-save
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 3072 -cores 2
+          emulator-boot-timeout: 600
           script: bash "${{ github.workspace }}/scripts/android-emulator-smoke-test.sh"
+      - name: Preserve Android emulator host crash diagnostics
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          DIAG="$GITHUB_WORKSPACE/omnihub-emulator-diagnostics"
+          mkdir -p "$DIAG"
+          {
+            echo "captured_at=$(date -Is)"
+            echo "=== host memory ==="
+            free -h
+            echo "=== filesystem ==="
+            df -h
+            echo "=== emulator and adb processes ==="
+            ps -eo pid,ppid,stat,rss,etime,args | grep -E '[e]mulator|[q]emu|[a]db|[n]etsimd' || true
+            echo "=== emulator crashpad inventory ==="
+            find /tmp/android-runner -maxdepth 4 -printf '%y %p %s bytes\n' 2>/dev/null | head -n 500 || true
+            echo "=== core dump inventory ==="
+            if command -v coredumpctl >/dev/null 2>&1; then
+              coredumpctl list --no-pager 2>&1 | tail -n 60 || true
+            else
+              echo "coredumpctl is unavailable"
+            fi
+            echo "=== kernel OOM / emulator evidence ==="
+            (sudo dmesg -T 2>/dev/null || dmesg -T 2>/dev/null || true) | grep -iE 'out of memory|oom-kill|killed process|memory cgroup|qemu|emulator' | tail -n 100 || true
+          } > "$DIAG/host-runner-state.txt" 2>&1
+          shopt -s nullglob
+          for crash_db in /tmp/android-runner/emu-crash-*; do
+            cp -a "$crash_db" "$DIAG/" 2>/dev/null || true
+          done
+          for log_file in /tmp/android-runner/*.log /tmp/android-runner/**/*.log; do
+            if [[ -f "$log_file" ]]; then
+              cp --parents "$log_file" "$DIAG/" 2>/dev/null || true
+            fi
+          done
+
       - name: Upload Android emulator diagnostics
         if: failure()
         uses: actions/upload-artifact@v4

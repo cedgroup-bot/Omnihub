@@ -24,6 +24,8 @@ import java.security.MessageDigest;
 
 @CapacitorPlugin(name = "OmniHubUpdater")
 public class OmniHubUpdaterPlugin extends Plugin {
+    private static final String TAG = "OmniHubUpdater";
+
     private DownloadManager manager() {
         return (DownloadManager) getContext().getSystemService(Context.DOWNLOAD_SERVICE);
     }
@@ -115,6 +117,7 @@ public class OmniHubUpdaterPlugin extends Plugin {
             request.setAllowedOverRoaming(false);
             request.setDestinationInExternalFilesDir(getContext(), Environment.DIRECTORY_DOWNLOADS, fileName);
             long id = manager().enqueue(request);
+            android.util.Log.i(TAG, "Download enqueued; id=" + id);
             com.getcapacitor.JSObject result = new com.getcapacitor.JSObject();
             result.put("downloadId", Long.toString(id));
             call.resolve(result);
@@ -138,6 +141,11 @@ public class OmniHubUpdaterPlugin extends Plugin {
                 status == DownloadManager.STATUS_RUNNING ? "running" :
                 status == DownloadManager.STATUS_PENDING ? "pending" : "unknown";
             int reasonCode = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON));
+            if (status == DownloadManager.STATUS_SUCCESSFUL) {
+                android.util.Log.i(TAG, "Download completed; id=" + id + "; bytes=" + downloaded);
+            } else if (status == DownloadManager.STATUS_FAILED) {
+                android.util.Log.e(TAG, "Download failed; id=" + id + "; reason=" + reasonCode);
+            }
             String reason = status == DownloadManager.STATUS_PAUSED ? pausedReason(reasonCode) :
                 status == DownloadManager.STATUS_FAILED ? "Download failed (reason " + reasonCode + ")" : "";
             com.getcapacitor.JSObject result = new com.getcapacitor.JSObject();
@@ -211,6 +219,7 @@ public class OmniHubUpdaterPlugin extends Plugin {
         result.put("packageName", info.packageName);
         result.put("versionName", info.versionName);
         result.put("signingCertificateSha256", downloadedCert);
+        android.util.Log.i(TAG, "APK verified; version=" + info.versionName + "; bytes=" + apk.length());
         return result;
     }
 
@@ -232,6 +241,7 @@ public class OmniHubUpdaterPlugin extends Plugin {
     @PluginMethod
     public void installApk(PluginCall call) {
         long id = readDownloadId(call);
+        android.util.Log.i(TAG, "Installer request received; id=" + id);
         try {
             // Re-hash and re-check package, version, signing certificate and
             // monotonic versionCode at the native installation boundary.
@@ -243,6 +253,7 @@ public class OmniHubUpdaterPlugin extends Plugin {
                     Uri.parse("package:" + getContext().getPackageName()));
                 settings.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 getContext().startActivity(settings);
+                android.util.Log.w(TAG, "Install-source permission required; id=" + id);
                 com.getcapacitor.JSObject result = new com.getcapacitor.JSObject();
                 result.put("needsPermission", true);
                 call.resolve(result);
@@ -254,10 +265,13 @@ public class OmniHubUpdaterPlugin extends Plugin {
             intent.setDataAndType(contentUri, "application/vnd.android.package-archive");
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
             getContext().startActivity(intent);
+            android.util.Log.i(TAG, "Installer launch requested; version=" +
+                call.getString("expectedVersion", "unknown") + "; id=" + id);
             com.getcapacitor.JSObject result = new com.getcapacitor.JSObject();
             result.put("needsPermission", false);
             call.resolve(result);
         } catch (Exception e) {
+            android.util.Log.e(TAG, "Installer launch failed; id=" + id, e);
             call.reject("Could not open Android's installer. Check permission to install unknown apps for OmniHub.", e);
         }
     }
