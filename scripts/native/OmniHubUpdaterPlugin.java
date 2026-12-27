@@ -143,7 +143,9 @@ public class OmniHubUpdaterPlugin extends Plugin {
             for (byte b : digest.digest()) hash.append(String.format("%02x", b));
             if (!expectedHash.contentEquals(hash)) throw new Exception("APK checksum verification failed.");
             PackageManager pm = getContext().getPackageManager();
-            PackageInfo info = pm.getPackageArchiveInfo(apk.getAbsolutePath(), PackageManager.GET_SIGNING_CERTIFICATES);
+            int archiveFlags = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P
+                ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
+            PackageInfo info = pm.getPackageArchiveInfo(apk.getAbsolutePath(), archiveFlags);
             if (info == null || !expectedPackage.equals(info.packageName)) throw new Exception("APK package identity verification failed.");
             if (expectedVersion.isEmpty() || !expectedVersion.equals(info.versionName)) throw new Exception("APK version verification failed.");
 
