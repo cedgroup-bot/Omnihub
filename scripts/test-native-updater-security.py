@@ -41,7 +41,7 @@ require("expectedSha256" in install_body,
 require("signingCertificateSha256" in java and "getLongVersionCode()" in java,
         "verification checks installed signing identity and monotonic versionCode")
 
-cancel_start = java.find("public void cancelDownload(PluginCall call)")
+cancel_start = java.find("public synchronized void cancelDownload(PluginCall call)")
 require(cancel_start >= 0 and "manager().remove(id)" in java[cancel_start:],
         "native cancelDownload removes failed or timed-out DownloadManager jobs")
 require("private static final String PREFS = \"omnihub_native_updater\"" in java and
