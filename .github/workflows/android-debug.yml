@@ -26,14 +26,46 @@ jobs:
         run: npm audit fix
       - name: Audit dependency vulnerabilities
         run: npm audit --audit-level=high
-      - name: Set app version from package metadata
-        run: node -e 'require("fs").appendFileSync(process.env.GITHUB_ENV, "VITE_APP_VERSION=" + require("./package.json").version + "\n")'
+      # Recovery coverage exercises a newer published APK against an older app version.
+      # This debug APK is uninstalled before the production-signed upgrade smoke test.
+      - name: Set debug updater baseline version for process-death coverage
+        run: echo "VITE_APP_VERSION=1.0.8" >> "$GITHUB_ENV"
       - name: Build web app
         run: npm run build
       - name: Add Android platform
         run: npx cap add android
       - name: Run Android installer security guard
         run: python3 scripts/configure-native-updater.py
+      - name: Set actual debug APK version to recovery baseline
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          path = Path("android/app/build.gradle")
+          source = path.read_text()
+          match = re.search(r"defaultConfig\s*\{", source)
+          if not match:
+              raise SystemExit("Could not find Android defaultConfig block.")
+          opening = source.find("{", match.start())
+          depth = 0
+          closing = None
+          for index in range(opening, len(source)):
+              if source[index] == "{":
+                  depth += 1
+              elif source[index] == "}":
+                  depth -= 1
+                  if depth == 0:
+                      closing = index
+                      break
+          if closing is None:
+              raise SystemExit("Android defaultConfig block is unbalanced.")
+          block = source[opening + 1:closing]
+          block = re.sub(r"(?m)^\s*versionCode\s+[^\n]+\n?", "", block)
+          block = re.sub(r'(?m)^\s*versionName\s+[^\n]+\n?', "", block)
+          block = "\n    versionCode 108\n    versionName \"1.0.8\"\n" + block
+          path.write_text(source[:opening + 1] + block + source[closing:])
+          print("Debug APK package version is now 1.0.8 (versionCode 108).")
+          PY
       - name: Test native updater verification boundary
         run: python3 scripts/test-native-updater-security.py
       - name: Generate OmniHub brand assets
@@ -99,7 +131,7 @@ jobs:
           arch: x86_64
           profile: pixel_2
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 3072 -cores 2
+          emulator-options: -no-window -gpu software -noaudio -no-boot-anim -no-snapshot -memory 3072 -cores 2
           emulator-boot-timeout: 600
           script: bash "${{ github.workspace }}/scripts/android-emulator-smoke-test.sh"
       - name: Preserve Android emulator host crash diagnostics
@@ -122,6 +154,11 @@ jobs:
             echo "=== core dump inventory ==="
             if command -v coredumpctl >/dev/null 2>&1; then
               coredumpctl list --no-pager 2>&1 | tail -n 60 || true
+              CRASH_PID="$(coredumpctl list --no-pager --reverse 2>/dev/null | awk '$0 ~ /qemu-system-x86_64-headless/ {print $2; exit}')"
+              if [[ -n "$CRASH_PID" ]]; then
+                echo "=== latest QEMU coredump details (PID $CRASH_PID) ==="
+                coredumpctl info "$CRASH_PID" --no-pager 2>&1 | tail -n 180 || true
+              fi
             else
               echo "coredumpctl is unavailable"
             fi

@@ -10,6 +10,77 @@ const APP_VERSION=import.meta.env.VITE_APP_VERSION||'1.0.9';
 const UPDATE_API='https://api.github.com/repos/cedgroup-bot/Omnihub/releases/latest';
 let latestRelease=null,updateCheckError='';
 const compareVersions=(a,b)=>{const x=String(a).replace(/^v/i,'').split('.').map(Number),y=String(b).replace(/^v/i,'').split('.').map(Number);for(let i=0;i<3;i++){if((x[i]||0)>(y[i]||0))return 1;if((x[i]||0)<(y[i]||0))return -1}return 0};
+async function continueSavedUpdate(update,release){
+ const downloadId=String(update.downloadId||'');
+ const version=String(update.version||'').replace(/^v/i,'');
+ const sha256=String(update.sha256||'');
+ if(!/^[1-9][0-9]*$/.test(downloadId)||!/^sha256:[a-f0-9]{64}$/i.test(sha256)){
+  notify('Saved update metadata is incomplete. The existing download was preserved.');return;
+ }
+ const setPhase=phase=>OmniHubUpdater.setUpdatePhase({downloadId,phase});
+ try{
+  S.updateProgress={status:'Recovering OmniHub v'+version+'…',percent:0,indeterminate:true};render();
+  let finalStatus=null;
+  while(true){
+   if(document.visibilityState==='hidden'){
+    await new Promise(resolve=>{
+     const onVisible=()=>{if(document.visibilityState==='visible'){document.removeEventListener('visibilitychange',onVisible);resolve();}};
+     document.addEventListener('visibilitychange',onVisible);onVisible();
+    });
+   }
+   await new Promise(resolve=>setTimeout(resolve,900));
+   if(document.visibilityState==='hidden')continue;
+   const status=await OmniHubUpdater.getDownloadStatus({downloadId});
+   const total=Number(status.totalBytes)||0,downloaded=Number(status.downloadedBytes)||0;
+   S.updateProgress={status:status.status==='paused'?(status.reason||'Android has paused the download.'):'Downloading OmniHub v'+version+'…',percent:total>0?Math.min(100,downloaded/total*100):0,downloadedBytes:downloaded,totalBytes:total,indeterminate:total<=0,paused:status.status==='paused'};render();
+   if(status.status==='failed')throw new Error(status.reason||'Android reports that the saved download failed. You can retry without losing the installed app.');
+   if(status.status==='unknown')throw new Error('Android returned an unknown download state. The saved APK and metadata were preserved.');
+   if(status.status==='successful'){finalStatus=status;break;}
+   if(status.status==='missing')throw new Error('Android no longer has this DownloadManager transfer. Saved metadata was preserved for diagnosis.');
+  }
+  S.updateProgress={status:'Verifying APK checksum, package and version…',percent:100,downloadedBytes:finalStatus.downloadedBytes,totalBytes:finalStatus.totalBytes,indeterminate:false};render();
+  await setPhase('verifying');
+  await OmniHubUpdater.verifyDownload({downloadId,expectedSha256:sha256,expectedPackageName:'com.omnihub.social',expectedVersion:version});
+  await setPhase('verified');
+  S.updateProgress={status:'Verified. Opening Android installation confirmation…',percent:100,downloadedBytes:finalStatus.downloadedBytes,totalBytes:finalStatus.totalBytes,indeterminate:false};render();
+  const openInstaller=async()=>{
+   const result=await OmniHubUpdater.installApk({downloadId,expectedSha256:sha256,expectedPackageName:'com.omnihub.social',expectedVersion:version});
+   if(result?.needsPermission){
+    await setPhase('awaiting_permission');
+    const cancelPendingUpdate=async()=>{
+     try{await OmniHubUpdater.cancelDownload({downloadId});}catch(error){console.warn('Explicit update cancellation failed',error);}
+     S.updateProgress=null;notify('Update cancelled. Your installed app was not changed.');
+    };
+    const continueInstall=async()=>{
+     try{
+      const next=await OmniHubUpdater.installApk({downloadId,expectedSha256:sha256,expectedPackageName:'com.omnihub.social',expectedVersion:version});
+      if(next?.needsPermission){
+       openModal('Allow OmniHub to install updates','<p class="sub">Android still reports that install permission is disabled. Enable “Allow from this source”, return to OmniHub, then tap Continue.</p>',continueInstall,'Continue',cancelPendingUpdate);
+      }else{
+       await setPhase('installer_launched');S.updateProgress=null;notify('Android installation confirmation opened.');
+      }
+     }catch(error){
+      S.updateProgress=null;
+      openModal('Installation could not be opened','<p class="sub">'+esc(error?.message||'Android could not open the installer.')+'</p><p class="update-hint">Your downloaded APK is preserved. You can retry the installer.</p>',()=>continueSavedUpdate(update,release),'Retry',cancelPendingUpdate);
+     }
+    };
+    openModal('Allow OmniHub to install updates','<p class="sub">Enable “Allow from this source” in Android Settings, return to OmniHub, then tap Continue. Android will still ask you to confirm the update.</p>',continueInstall,'Continue',cancelPendingUpdate);
+    return;
+   }
+   await setPhase('installer_launched');S.updateProgress=null;
+   notify('APK verified. Complete the update in Android’s installer.');
+  };
+  await openInstaller();
+ }catch(error){
+  try{await setPhase('failed');}catch(phaseError){console.warn('Could not persist failed updater phase',phaseError);}
+  S.updateProgress=null;
+  const failed=String(error?.message||'An unexpected updater error occurred.');
+  openModal('Update paused — your download is preserved','<p class="sub">'+esc(failed)+'</p><p class="update-hint">OmniHub did not delete the saved download. Retry to resume recovery or reopen the installer.</p>',()=>{
+   if(/download failed|no longer has this DownloadManager transfer/i.test(failed))installLatestUpdate(release);
+   else continueSavedUpdate(update,release);
+  },'Retry');
+ }
+}
 async function installLatestUpdate(release){
  if(S.updateProgress){notify('An OmniHub update is already in progress.');return;}
  const version=String(release.tag_name||'').replace(/^v/i,'');
@@ -24,88 +95,52 @@ async function installLatestUpdate(release){
  if(!/^https:\/\/github\.com\/cedgroup-bot\/Omnihub\/releases\/download\/v[0-9]+\.[0-9]+\.[0-9]+\/OmniHub-v[0-9]+\.[0-9]+\.[0-9]+\.apk$/.test(url)){
   openModal('Update blocked','<p class="sub">The APK download URL is not an approved official OmniHub release URL.</p>',()=>{},'Close');return;
  }
- let activeDownloadId=null;
  try{
-  S.updateProgress={status:'Starting secure download…',percent:0,indeterminate:true};render();
-  const started=await OmniHubUpdater.startDownload({url,fileName:'OmniHub-update-v'+version+'-'+Date.now()+'.apk'});
+  S.updateProgress={status:'Checking for an existing Android download…',percent:0,indeterminate:true};render();
+  const started=await OmniHubUpdater.startDownload({url,version,sha256:asset.digest,fileName:'OmniHub-update-v'+version+'-'+Date.now()+'.apk'});
   const downloadId=String(started?.downloadId??'');
-  activeDownloadId=downloadId;
-  if(!/^[1-9][0-9]*$/.test(downloadId))throw new Error('Android did not return a valid download ID. Please retry.');
-  let finalStatus=null,deadline=Date.now()+15*60*1000;
-  while(true){
-   // Android may suspend WebView timers while OmniHub is backgrounded.
-   // Do not let that background time expire the download's foreground timeout.
-   if(document.visibilityState==='hidden'){
-    await new Promise(resolve=>{
-     const onVisible=()=>{
-      if(document.visibilityState==='visible'){
-       document.removeEventListener('visibilitychange',onVisible);
-       resolve();
-      }
-     };
-     document.addEventListener('visibilitychange',onVisible);
-     onVisible();
-    });
-    deadline=Date.now()+15*60*1000;
-   }
-   if(Date.now()>=deadline)break;
-   await new Promise(resolve=>setTimeout(resolve,650));
-   if(document.visibilityState==='hidden')continue;
-   const status=await OmniHubUpdater.getDownloadStatus({downloadId});
-   const total=Number(status.totalBytes)||0,downloaded=Number(status.downloadedBytes)||0;
-   const pausedMessage=status.status==='paused'?(status.reason||'Android has temporarily paused the download.'):'Downloading OmniHub v'+version+'…';
-   S.updateProgress={status:pausedMessage,percent:total>0?Math.min(100,downloaded/total*100):0,downloadedBytes:downloaded,totalBytes:total,indeterminate:total<=0,paused:status.status==='paused'};render();
-   if(status.status==='failed')throw new Error(status.reason||'Android download failed.');
-   if(status.status==='unknown')throw new Error('Android returned an unknown download state. Please retry.');
-   if(status.status==='successful'){finalStatus=status;break;}
+  if(!/^[1-9][0-9]*$/.test(downloadId))throw new Error('Android has not finished recovering the saved download ID. Your existing transfer was not replaced.');
+  const update={downloadId,version,sha256:asset.digest,url,fileName:'OmniHub-update-v'+version+'.apk'};
+  await continueSavedUpdate(update,release);
+ }catch(error){
+  S.updateProgress=null;
+  openModal('Update could not be started','<p class="sub">'+esc(error?.message||'Android could not start or recover the update.')+'</p><p class="update-hint">Any existing Android transfer has been preserved.</p>',()=>installLatestUpdate(release),'Retry');
+ }
+}
+async function recoverSavedUpdate(){
+ if(!Capacitor.isNativePlatform())return;
+ try{
+  let saved=await OmniHubUpdater.getActiveDownload();
+  if(!saved?.active)return;
+  // Recover the narrow crash window between DownloadManager.enqueue() and
+  // persisting its returned ID by retrying the native title-based lookup.
+  // Keep checking through the bounded native enqueue-recovery grace period.
+  // If the process died before DownloadManager accepted the request, native
+  // recovery expires the orphaned intent and the user can safely retry.
+  for(let attempt=0;!saved.downloadId&&attempt<35;attempt++){
+   await new Promise(resolve=>setTimeout(resolve,1000));
+   saved=await OmniHubUpdater.getActiveDownload();
+   if(!saved?.active)return;
   }
-  if(!finalStatus)throw new Error('The download timed out. Check your connection and retry.');
-  S.updateProgress={status:'Verifying APK checksum, package and version…',percent:100,downloadedBytes:finalStatus.downloadedBytes,totalBytes:finalStatus.totalBytes,indeterminate:false};render();
-  await OmniHubUpdater.verifyDownload({downloadId,expectedSha256:asset.digest,expectedPackageName:'com.omnihub.social',expectedVersion:version});
-  S.updateProgress={status:'Verified. Opening Android installation confirmation…',percent:100,downloadedBytes:finalStatus.downloadedBytes,totalBytes:finalStatus.totalBytes,indeterminate:false};render();
-  const installResult=await OmniHubUpdater.installApk({downloadId,expectedSha256:asset.digest,expectedPackageName:'com.omnihub.social',expectedVersion:version});
-  if(installResult?.needsPermission){
-   S.updateProgress={status:'Waiting for Android install permission…',percent:100,indeterminate:false};render();
-   const cancelPendingUpdate=async()=>{
-    try{await OmniHubUpdater.cancelDownload({downloadId});}catch(cleanupError){console.warn('Could not clean up cancelled permission-retry download',cleanupError);}
-    S.updateProgress=null;
-    notify('Update cancelled. Your installed app was not changed.');
-   };
-   const continueInstall=async()=>{
-    try{
-     const next=await OmniHubUpdater.installApk({downloadId,expectedSha256:asset.digest,expectedPackageName:'com.omnihub.social',expectedVersion:version});
-     if(next?.needsPermission){
-      openModal('Allow OmniHub to install updates','<p class="sub">Android still reports that install permission is disabled. Enable “Allow from this source” in Android Settings, return to OmniHub, then tap Continue again. Android will still ask you to confirm each update.</p>',continueInstall,'Continue',cancelPendingUpdate);
-     }else{
-      S.updateProgress=null;
-      notify('Android installation confirmation opened.');
-     }
-    }catch(retryError){
-     try{await OmniHubUpdater.cancelDownload({downloadId});}catch(cleanupError){console.warn('Could not clean up permission-retry download',cleanupError);}
-     S.updateProgress=null;
-     openModal('Installation could not be opened','<p class="sub">'+esc(retryError?.message||'Android could not open the installer.')+'</p><p class="update-hint">Your current OmniHub installation is unchanged. Check the install permission and try the update again.</p>',()=>installLatestUpdate(release),'Retry');
-    }
-   };
-   openModal('Allow OmniHub to install updates','<p class="sub">Android opened the system setting for OmniHub. Enable “Allow from this source”, return to OmniHub, then tap Continue. Android will still ask you to confirm each update.</p>',continueInstall,'Continue',cancelPendingUpdate);
+  const version=String(saved.version||'');
+  const release={tag_name:'v'+version,assets:[{name:'OmniHub-v'+version+'.apk',browser_download_url:saved.url,digest:saved.sha256}]};
+  if(!saved.downloadId){
+   S.updateProgress={status:'Android is recovering the saved download…',percent:0,indeterminate:true};render();
+   notify('OmniHub found a saved update and is reconnecting to Android DownloadManager.');
    return;
   }
-  S.updateProgress=null;
-  notify('APK verified. Complete the update in Android’s installer.');
- }catch(error){
-  if(activeDownloadId){try{await OmniHubUpdater.cancelDownload({downloadId:activeDownloadId});}catch(cleanupError){console.warn('Could not clean up failed update download',cleanupError);}}
-  S.updateProgress=null;
-  openModal('Update could not be completed','<p class="sub">'+esc(error?.message||'An unexpected update error occurred.')+'</p><p class="update-hint">Your current OmniHub installation has not been replaced. You can retry the in-app download.</p>',()=>installLatestUpdate(release),'Retry');
- }
+  continueSavedUpdate(saved,release);
+ }catch(error){console.warn('Native updater recovery could not complete',error);}
 }
 async function checkForUpdates(showResult=false){try{const response=await fetch(UPDATE_API,{headers:{Accept:'application/vnd.github+json'},cache:'no-store'});if(!response.ok)throw new Error(response.status===404?'No public release has been published yet.':'Could not reach the update server.');const release=await response.json();latestRelease=release;updateCheckError='';const version=String(release.tag_name||'').replace(/^v/i,'');if(!version)throw new Error('The latest release has no version tag.');const newer=compareVersions(version,APP_VERSION)>0;if(newer||showResult){const notes=esc((release.body||'No release notes provided.').slice(0,1800)).replace(/\n/g,'<br>');openModal(newer?'A new OmniHub update is ready':'You are up to date',newer?'<div class="update-version"><span>INSTALLED</span><b>v'+esc(APP_VERSION)+'</b><i>→</i><span>LATEST</span><b>v'+esc(version)+'</b></div><p class="sub">'+notes+'</p><p class="update-hint">OmniHub will download and verify the APK inside this app, then open Android’s installation confirmation. No browser or manual APK download is needed.</p>':'<p class="sub">You are using OmniHub v'+esc(APP_VERSION)+'. The latest published version is v'+esc(version)+'.</p>',newer?()=>installLatestUpdate(release):()=>{},newer?'Download & install':'Close')}}catch(error){updateCheckError=error.message;if(showResult)openModal('Update check', '<p class="sub">'+esc(updateCheckError)+'</p><p class="update-hint">You can try again later. Your current app will continue working.</p>',()=>{},'Close')}}
 const $=s=>document.querySelector(s),p=id=>({...((people.find(x=>x.id===id)||people[0])),...(S.profiles[id]||{})}),esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function persist(){['posts','chats','messages','likes','reposts','follows','profiles','stories','comments'].forEach(k=>save(k,S[k]))}
 function notify(t){S.toast=t;render();setTimeout(()=>{S.toast='';render()},2200)}
 function avatar(x,cls=''){return '<img class="avatar '+cls+'" src="'+x.avatar+'" alt="'+esc(x.name)+'" data-profile="'+x.id+'">'}
-function header(){return '<header class="top"><div class="brand"><img src="/icon.svg"><span>OmniHub</span></div><div class="topright"><button class="iconbtn hide-sm" data-action="global-search" aria-label="Search OmniHub">⌕</button><button class="iconbtn" data-tab="menu">☷</button>'+avatar(p('you'),'smallavatar')+'</div></header>'}
+function header(){return '<header class="top"><div class="brand"><img src="/icon.svg"><span>OmniHub</span></div><div class="topright"><button class="iconbtn hide-sm" data-action="global-search" aria-label="Search OmniHub">⌕</button><button class="iconbtn" data-tab="menu" aria-label="More" title="More">☷</button>'+avatar(p('you'),'smallavatar')+'</div></header>'}
 const navItems=[['feed','home','Home'],['explore','compass','Explore'],['chats','message','Messages'],['reposts','repeat','Reposts'],['alerts','bell','Alerts'],['menu','grid','More']];
 function navIcon(name){const paths={home:'<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',compass:'<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2.2 4.8-4.8 2.2 2.2-4.8z"/>',message:'<path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8z"/>',repeat:'<path d="m17 2 4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/>',bell:'<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/>',grid:'<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>'};return '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+(paths[name]||paths.grid)+'</svg>'}
-function nav(){let active=S.profile?'':S.tab;return '<aside class="side left"><div class="navbrand"><span class="navbrandmark">✦</span><div><b>YOUR WORKSPACE</b><small>Everything in one place</small></div></div><div class="navlabel">DISCOVER</div><div class="nav">'+navItems.map(([k,i,n])=>'<button data-tab="'+k+'" class="'+(active===k?'active':'')+'"><span class="ico">'+navIcon(i)+'</span><span class="navtext">'+n+'</span>'+(k==='chats'&&S.chats.some(x=>x.unread)?'<span class="navdot"></span>':'')+'</button>').join('')+'</div><div class="navlabel navlabel-space">YOUR ACCOUNT</div><button class="navprofile" data-profile="you">'+avatar(p('you'),'smallavatar')+'<span><b>'+esc(p('you').name)+'</b><small>View your profile</small></span><span class="navchevron">›</span></button><div class="navpromo"><span class="navpromoicon">✧</span><b>Your world, connected.</b><p>Share moments. Build community. Stay close.</p><button data-action="about">Discover OmniHub <span>→</span></button></div></aside>'}
+function nav(){let active=S.profile?'':S.tab;return '<aside class="side left"><div class="navbrand"><span class="navbrandmark">✦</span><div><b>YOUR WORKSPACE</b><small>Everything in one place</small></div></div><div class="navlabel">DISCOVER</div><div class="nav">'+navItems.map(([k,i,n])=>'<button type="button" data-tab="'+k+'" aria-label="'+n+'" title="'+n+'" class="'+(active===k?'active':'')+'"><span class="ico">'+navIcon(i)+'</span><span class="navtext">'+n+'</span>'+(k==='chats'&&S.chats.some(x=>x.unread)?'<span class="navdot"></span>':'')+'</button>').join('')+'</div><div class="navlabel navlabel-space">YOUR ACCOUNT</div><button class="navprofile" data-profile="you">'+avatar(p('you'),'smallavatar')+'<span><b>'+esc(p('you').name)+'</b><small>View your profile</small></span><span class="navchevron">›</span></button><div class="navpromo"><span class="navpromoicon">✧</span><b>Your world, connected.</b><p>Share moments. Build community. Stay close.</p><button data-action="about">Discover OmniHub <span>→</span></button></div></aside>'}
 function right(){return '<aside class="side right"><div class="panel"><b>People to discover</b>'+people.slice(1).map(x=>'<div class="suggestion">'+avatar(x,'smallavatar')+'<div><button class="userlink" data-profile="'+x.id+'">'+x.name+'</button><small>'+x.handle+'</small></div><button data-follow="'+x.id+'">'+(S.follows.includes(x.id)?'Following':'Follow')+'</button></div>').join('')+'</div><div class="panel"><div class="eyebrow">OmniHub</div><p class="sub">Your world, connected.</p><small class="sub">About · Privacy · Terms</small></div></aside>'}
 function postCard(x){let u=p(x.user),liked=S.likes.includes(x.id),re=S.reposts.includes(x.id);return '<article class="card post"><div class="posthead">'+avatar(u,'smallavatar')+'<div><button class="userlink" data-profile="'+u.id+'">'+u.name+(u.verified?' ✦':'')+'</button><div class="time">'+x.time+'</div></div><button class="ghost" style="margin-left:auto">···</button></div>'+(x.img?'<img class="postimg" src="'+x.img+'" loading="lazy">':'')+'<div class="postcopy">'+esc(x.text)+'</div><div class="actions"><button data-like="'+x.id+'" class="'+(liked?'liked':'')+'">♥ '+(x.likes+(liked?1:0))+'</button><button data-comment="'+x.id+'">▢ Comment '+((S.comments[x.id]||[]).length||'')+'</button><button data-repost="'+x.id+'">'+(re?'↻ Reposted':'↻ Repost')+'</button></div></article>'}
 function storyStrip(){let active=S.stories.filter(x=>Date.now()-x.created<86400000),owners=[...new Set(active.map(x=>x.user))];return '<div class="storystrip"><button class="story addstory" data-action="new-story"><span class="storyring">＋</span><small>Your day</small></button>'+owners.map(id=>{let u=p(id),st=active.filter(x=>x.user===id);return '<button class="story" data-story-view="'+st[st.length-1].id+'"><span class="storyring hasstory"><img src="'+u.avatar+'"></span><small>'+esc(u.name.split(' ')[0])+'</small></button>'}).join('')+'</div>'}
@@ -145,4 +180,5 @@ document.addEventListener('input',e=>{if(e.target.id==='globalSearchInput'){let 
 document.addEventListener('change',e=>{if(e.target.id==='storyfile'&&e.target.files?.[0]){let file=e.target.files[0];if(file.size>4*1024*1024){notify('Choose an image smaller than 4 MB');e.target.value='';return}let reader=new FileReader();reader.onload=()=>{S.storyImage=reader.result;notify('Story photo selected')};reader.readAsDataURL(file)}if((e.target.id==='avatarfile'||e.target.id==='bannerfile')&&e.target.files?.[0]){let file=e.target.files[0];if(file.size>4*1024*1024){notify('Choose an image smaller than 4 MB');e.target.value='';return}let reader=new FileReader();reader.onload=()=>{if(e.target.id==='avatarfile')S.editAvatar=reader.result;else S.editBanner=reader.result;notify('Image selected — save your profile to apply it')};reader.readAsDataURL(file)}});
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='messageText'){e.preventDefault();$('[data-action="send"]').click()}});
 render();
+setTimeout(()=>recoverSavedUpdate(),450);
 setTimeout(()=>checkForUpdates(false),1800);
