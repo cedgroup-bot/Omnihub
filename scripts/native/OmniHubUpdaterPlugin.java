@@ -338,7 +338,16 @@ public class OmniHubUpdaterPlugin extends Plugin {
         long id = readDownloadId(call);
         if (id < 0) { call.reject("Invalid download ID."); return; }
         try (Cursor cursor = manager().query(new DownloadManager.Query().setFilterById(id))) {
-            if (cursor == null || !cursor.moveToFirst()) { call.reject("Download not found."); return; }
+            if (cursor == null || !cursor.moveToFirst()) {
+                com.getcapacitor.JSObject missing = new com.getcapacitor.JSObject();
+                missing.put("status", "missing");
+                missing.put("downloadedBytes", 0);
+                missing.put("totalBytes", 0);
+                missing.put("reason", "Android no longer has this DownloadManager transfer.");
+                missing.put("reasonCode", 0);
+                call.resolve(missing);
+                return;
+            }
             int status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
             long downloaded = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));
             long total = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES));
