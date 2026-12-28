@@ -192,4 +192,10 @@ require("target: default" in workflow and "target: google_apis" not in workflow 
         "host-runner-state.txt" in workflow and "emu-crash-*" in workflow,
         "debug emulator matches the stable release system image and persists host crashpad diagnostics")
 
+require("emulator-options: -no-window -gpu software" in workflow and
+        "swiftshader_indirect" not in workflow and
+        'coredumpctl info "$CRASH_PID" --no-pager' in workflow and
+        "qemu-system-x86_64-headless" in workflow,
+        "debug CI uses the supported software renderer and captures QEMU core details after emulator SIGSEGV")
+
 print("Native updater security regression checks passed.")
