@@ -108,7 +108,8 @@ require("document.visibilityState==='hidden'" in js and
         "document.addEventListener('visibilitychange',onVisible)" in js,
         "backgrounded WebView waits for foreground recovery without timing out the Android transfer")
 
-start_download = java[java.find("public void startDownload(PluginCall call)"):java.find("@PluginMethod", java.find("public void startDownload(PluginCall call)") + 1)]
+start_download_start = java.find("public synchronized void startDownload(PluginCall call)")
+start_download = java[start_download_start:java.find("@PluginMethod", start_download_start + 1)]
 require("Invalid update APK filename." in start_download and
         "fileName.matches(\"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$\")" in start_download,
         "download destination filename rejects path separators and traversal input")
