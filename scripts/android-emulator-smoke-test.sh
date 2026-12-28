@@ -215,7 +215,7 @@ for node in root.iter():
     # WebView accessibility may expose the visible label with bounds but omit
     # clickable=true on both the text node and its ancestors. The label's own
     # center is still inside the real button, so use it as a bounded fallback.
-    m=re.fullmatch(r"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]",node.attrib.get("bounds",""))
+    m=re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]",node.attrib.get("bounds",""))
     if m:
         l,t,r,b=map(int,m.groups())
         if r>l and b>t:
