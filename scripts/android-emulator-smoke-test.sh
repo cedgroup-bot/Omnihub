@@ -192,9 +192,10 @@ echo "Opening OmniHub's real update-check screen before throttling the transfer.
 # visible More -> Check for updates path a user uses, while Wi-Fi is still on.
 tap_accessibility_label() {
   local wanted="$1" hierarchy="$2" coords=""
-  for attempt in $(seq 1 20); do
-    if timeout 8s adb shell uiautomator dump --compressed /sdcard/omnihub-nav-window.xml >/dev/null 2>&1 &&
-       timeout 5s adb exec-out cat /sdcard/omnihub-nav-window.xml > "$hierarchy" 2>/dev/null; then
+  local dump_log="$DIAG_DIR/uiautomator-${wanted// /-}-dump.txt"
+  for attempt in $(seq 1 4); do
+    if timeout --kill-after=2s 15s adb shell uiautomator dump --compressed /sdcard/omnihub-nav-window.xml > "$dump_log" 2>&1 &&
+       timeout --kill-after=2s 8s adb pull /sdcard/omnihub-nav-window.xml "$hierarchy" >> "$dump_log" 2>&1; then
       coords="$(python3 - "$hierarchy" "$wanted" <<'PY'
 import re, sys, xml.etree.ElementTree as ET
 try: root=ET.parse(sys.argv[1]).getroot()
@@ -231,9 +232,12 @@ PY
       adb shell input tap "$x" "$y"
       return 0
     fi
-    sleep 1
+    sleep 2
   done
   echo "::error::Could not find accessible control containing '$wanted'."
+  echo "Accessibility dump diagnostics:"
+  cat "$dump_log" 2>/dev/null || true
+  echo "Captured hierarchy:"
   cat "$hierarchy" 2>/dev/null || true
   return 1
 }
