@@ -215,6 +215,7 @@ for node in root.iter():
 raise SystemExit(1)
 PY
 )" || true
+    fi
     if [[ -n "$coords" ]]; then
       read -r x y <<< "$coords"
       echo "Tapping '$wanted' at $x,$y"
