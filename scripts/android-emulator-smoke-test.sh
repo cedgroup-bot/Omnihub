@@ -212,6 +212,15 @@ for node in root.iter():
                 l,t,r,b=map(int,m.groups())
                 if r>l and b>t: print((l+r)//2,(t+b)//2); raise SystemExit(0)
         candidate=parents.get(candidate)
+    # WebView accessibility may expose the visible label with bounds but omit
+    # clickable=true on both the text node and its ancestors. The label's own
+    # center is still inside the real button, so use it as a bounded fallback.
+    m=re.fullmatch(r"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]",node.attrib.get("bounds",""))
+    if m:
+        l,t,r,b=map(int,m.groups())
+        if r>l and b>t:
+            print((l+r)//2,(t+b)//2)
+            raise SystemExit(0)
 raise SystemExit(1)
 PY
 )" || true
