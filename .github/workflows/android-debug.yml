@@ -131,7 +131,7 @@ jobs:
           arch: x86_64
           profile: pixel_2
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 3072 -cores 2
+          emulator-options: -no-window -gpu software -noaudio -no-boot-anim -no-snapshot -memory 3072 -cores 2
           emulator-boot-timeout: 600
           script: bash "${{ github.workspace }}/scripts/android-emulator-smoke-test.sh"
       - name: Preserve Android emulator host crash diagnostics
@@ -154,6 +154,11 @@ jobs:
             echo "=== core dump inventory ==="
             if command -v coredumpctl >/dev/null 2>&1; then
               coredumpctl list --no-pager 2>&1 | tail -n 60 || true
+              CRASH_PID="$(coredumpctl list --no-pager --reverse 2>/dev/null | awk '$0 ~ /qemu-system-x86_64-headless/ {print $2; exit}')"
+              if [[ -n "$CRASH_PID" ]]; then
+                echo "=== latest QEMU coredump details (PID $CRASH_PID) ==="
+                coredumpctl info "$CRASH_PID" --no-pager 2>&1 | tail -n 180 || true
+              fi
             else
               echo "coredumpctl is unavailable"
             fi
