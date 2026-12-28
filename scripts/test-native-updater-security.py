@@ -7,6 +7,7 @@ java = Path("scripts/native/OmniHubUpdaterPlugin.java").read_text()
 js = Path("src/main.js").read_text()
 smoke = Path("scripts/android-emulator-smoke-test.sh").read_text()
 workflow = Path(".github/workflows/android-debug.yml").read_text()
+release_workflow = Path(".github/workflows/android-release.yml").read_text()
 
 def require(condition, message):
     if not condition:
@@ -197,5 +198,22 @@ require("emulator-options: -no-window -gpu software" in workflow and
         'coredumpctl info "$CRASH_PID" --no-pager' in workflow and
         "qemu-system-x86_64-headless" in workflow,
         "debug CI uses the supported software renderer and captures QEMU core details after emulator SIGSEGV")
+
+
+require('id: previous' in release_workflow and
+        'if [ "$STATUS" = "404" ]' in release_workflow and
+        "first_release=true" in release_workflow and
+        "Prepare published upgrade baseline" in release_workflow,
+        "release pipeline supports a clean first-release bootstrap without requiring a previously published APK")
+require("Build production-signed first-release upgrade baseline" in release_workflow and
+        "OMNIHUB_KEYSTORE_PATH" in release_workflow and
+        'VITE_APP_VERSION="$BASELINE_VERSION" npm run build' in release_workflow and
+        'cp android/app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/OmniHub-previous.apk"' in release_workflow,
+        "first release creates a lower-version APK signed with the permanent production key for real in-place upgrade coverage")
+require('VITE_APP_VERSION="$CURRENT_VERSION" npm run build' in release_workflow and
+        "Restoring and rebuilding the actual release APK" in release_workflow and
+        "Compare signing certificate with upgrade baseline" in release_workflow and
+        'New APK certificate does not match the upgrade baseline' in release_workflow,
+        "first-release baseline build restores the requested production APK and retains strict signing-certificate equality")
 
 print("Native updater security regression checks passed.")
