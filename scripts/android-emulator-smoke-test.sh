@@ -216,6 +216,7 @@ try: root=ET.parse(sys.argv[1]).getroot()
 except Exception: raise SystemExit(1)
 wanted=" ".join(sys.argv[2].split()).lower()
 parents={child:node for node in root.iter() for child in node}
+best=None
 for node in root.iter():
     label=" ".join((node.attrib.get("text","")+" "+node.attrib.get("content-desc","")).split()).lower()
     if wanted not in label: continue
@@ -225,18 +226,22 @@ for node in root.iter():
             m=re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]",candidate.attrib.get("bounds",""))
             if m:
                 l,t,r,b=map(int,m.groups())
-                if r>l and b>t: print((l+r)//2,(t+b)//2); raise SystemExit(0)
+                if r>l and b>t:
+                    best=((l+r)//2,(t+b)//2)
+                    break
         candidate=parents.get(candidate)
-    # WebView accessibility may expose the visible label with bounds but omit
-    # clickable=true on both the text node and its ancestors. The label's own
-    # center is still inside the real button, so use it as a bounded fallback.
-    m=re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]",node.attrib.get("bounds",""))
-    if m:
-        l,t,r,b=map(int,m.groups())
-        if r>l and b>t:
-            print((l+r)//2,(t+b)//2)
-            raise SystemExit(0)
-raise SystemExit(1)
+    if best is None:
+        # WebView accessibility may expose the visible label with bounds but omit
+        # clickable=true on both the text node and its ancestors. The label's own
+        # center is still inside the real button, so use it as a bounded fallback.
+        m=re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]",node.attrib.get("bounds",""))
+        if m:
+            l,t,r,b=map(int,m.groups())
+            if r>l and b>t: best=((l+r)//2,(t+b)//2)
+# Header and bottom navigation can share the label "More". Prefer the last
+# visible match in document order; the bottom navigation is rendered last.
+if best is None: raise SystemExit(1)
+print(*best)
 PY
 )" || true
     fi
