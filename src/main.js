@@ -17,7 +17,7 @@ async function continueSavedUpdate(update,release){
  if(!/^[1-9][0-9]*$/.test(downloadId)||!/^sha256:[a-f0-9]{64}$/i.test(sha256)){
   notify('Saved update metadata is incomplete. The existing download was preserved.');return;
  }
- const setPhase=phase=>OmniHubUpdater.setUpdatePhase({downloadId,phase}).catch(error=>console.warn('Could not persist updater phase',error));
+ const setPhase=phase=>OmniHubUpdater.setUpdatePhase({downloadId,phase});
  try{
   S.updateProgress={status:'Recovering OmniHub v'+version+'…',percent:0,indeterminate:true};render();
   let finalStatus=null;
@@ -72,7 +72,7 @@ async function continueSavedUpdate(update,release){
   };
   await openInstaller();
  }catch(error){
-  await setPhase('failed');
+  try{await setPhase('failed');}catch(phaseError){console.warn('Could not persist failed updater phase',phaseError);}
   S.updateProgress=null;
   const failed=String(error?.message||'An unexpected updater error occurred.');
   openModal('Update paused — your download is preserved','<p class="sub">'+esc(failed)+'</p><p class="update-hint">OmniHub did not delete the saved download. Retry to resume recovery or reopen the installer.</p>',()=>{
