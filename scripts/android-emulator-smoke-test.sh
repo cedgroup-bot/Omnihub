@@ -247,10 +247,11 @@ tap_accessibility_label "More" "$NAV_UI"
 tap_accessibility_label "Check for updates" "$NAV_UI"
 
 RECOVERY_UI="$DIAG_DIR/recovery-ui.xml"
+RECOVERY_DUMP_LOG="$DIAG_DIR/uiautomator-update-cta-dump.txt"
 RECOVERY_COORDS=""
-for attempt in $(seq 1 30); do
-  if timeout 10s adb shell uiautomator dump --compressed /sdcard/omnihub-recovery-window.xml >/dev/null 2>&1 &&
-     timeout 5s adb exec-out cat /sdcard/omnihub-recovery-window.xml > "$RECOVERY_UI" 2>/dev/null; then
+for attempt in $(seq 1 6); do
+  if timeout --kill-after=2s 15s adb shell uiautomator dump --compressed /sdcard/omnihub-recovery-window.xml > "$RECOVERY_DUMP_LOG" 2>&1 &&
+     timeout --kill-after=2s 8s adb pull /sdcard/omnihub-recovery-window.xml "$RECOVERY_UI" >> "$RECOVERY_DUMP_LOG" 2>&1; then
     RECOVERY_COORDS="$(python3 - "$RECOVERY_UI" <<'PY'
 import re, sys, xml.etree.ElementTree as ET
 try: root=ET.parse(sys.argv[1]).getroot()
@@ -278,6 +279,9 @@ PY
 done
 if [[ -z "$RECOVERY_COORDS" ]]; then
   echo "::error::Explicit update check did not expose the real Download & install CTA. The screen below distinguishes no newer release from a failed update check."
+  echo "Accessibility dump diagnostics:"
+  cat "$RECOVERY_DUMP_LOG" 2>/dev/null || true
+  echo "Captured hierarchy:"
   cat "$RECOVERY_UI" 2>/dev/null || true
   exit 1
 fi
