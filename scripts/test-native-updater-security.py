@@ -164,6 +164,7 @@ require("uiautomator dump" in smoke and
         "updater smoke test locates the named CTA, verifies published APK bytes and confirms installer handoff without fixed coordinates")
 
 require('The label\'s own center is still inside the real button' in smoke and
+        'm=re.fullmatch(r"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"' in smoke and
         'node.attrib.get("bounds","")' in smoke,
         "navigation taps handle WebView text nodes whose accessibility tree omits clickable ancestor metadata")
 
