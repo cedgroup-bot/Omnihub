@@ -305,10 +305,13 @@ if [[ -z "$RECOVERY_COORDS" ]]; then
   exit 1
 fi
 
-echo "Switching the APK transfer to throttled cellular data (Wi-Fi bypasses emulator cellular speed limits)..."
+echo "Switching the APK transfer to a deliberately slow GSM link before enqueue..."
 adb shell svc wifi disable
 adb shell svc data enable
-adb emu network speed umts >/dev/null 2>&1
+# Clear historical status lines so the process-death gate can only observe this transfer.
+adb logcat -c
+adb emu network speed gsm >/dev/null 2>&1
+adb emu network delay gprs >/dev/null 2>&1
 read -r recovery_x recovery_y <<< "$RECOVERY_COORDS"
 echo "Tapping actual update CTA at $recovery_x,$recovery_y"
 adb shell input tap "$recovery_x" "$recovery_y"
@@ -342,6 +345,14 @@ for attempt in $(seq 1 120); do
 done
 if [[ "$TRANSFER_RUNNING" -ne 1 ]]; then
   echo "::error::Could not observe real DownloadManager bytes for persisted ID $RECOVERY_ID before killing OmniHub."
+  timeout 10s adb logcat -d -s OmniHubUpdater:I | tail -n 120 || true
+  exit 1
+fi
+# A historical running line is insufficient: reject a transfer that already
+# reached completion before the force-stop, otherwise relaunch can enter APK
+# verification against the intentionally debug-signed test installation.
+if timeout 10s adb logcat -d -s OmniHubUpdater:I | grep -F "Download completed; id=$RECOVERY_ID;" >/dev/null; then
+  echo "::error::DownloadManager completed before process death; the emulator network throttle did not hold the transfer open."
   timeout 10s adb logcat -d -s OmniHubUpdater:I | tail -n 120 || true
   exit 1
 fi
