@@ -85,6 +85,12 @@ require("readDownloadId(PluginCall call)" in java and
 require('call.getLong("downloadId"' not in java and
         java.count("readDownloadId(call)") == 5,
         "all four native download-ID entry points use the same bridge-safe parser")
+
+require('missing.put("status", "missing")' in java and
+        'missing.put("reason", "Android no longer has this DownloadManager transfer.")' in java,
+        "a removed DownloadManager row resolves as a recoverable missing state instead of a rejected bridge call")
+require("attempt<35" in js and "bounded native enqueue-recovery grace period" in js,
+        "startup recovery waits through the bounded enqueue window and exits cleanly when an orphaned intent expires")
 require("const downloadId=String(started?.downloadId??'');" in js and
         "^[1-9][0-9]*$" in js,
         "JavaScript validates and preserves the native download ID before polling")
