@@ -167,7 +167,10 @@ require("WebView accessibility may expose the visible label" in smoke and
         "clickable=true on both the text node and its ancestors" in smoke and
         "if r>l and b>t:" in smoke and
         "print((l+r)//2,(t+b)//2)" in smoke and
-        'node.attrib.get("bounds","")' in smoke,
+        'node.attrib.get("bounds","")' in smoke and
+        'adb pull /sdcard/omnihub-nav-window.xml "$hierarchy"' in smoke and
+        'uiautomator-${wanted// /-}-dump.txt' in smoke,
+        "navigation taps preserve WebView accessibility dump evidence and use bounded label bounds when clickable ancestor metadata is absent")
         "navigation taps handle WebView text nodes whose accessibility tree omits clickable ancestor metadata")
 
 
