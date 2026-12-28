@@ -171,7 +171,6 @@ require("WebView accessibility may expose the visible label" in smoke and
         'adb pull /sdcard/omnihub-nav-window.xml "$hierarchy"' in smoke and
         'uiautomator-${wanted// /-}-dump.txt' in smoke,
         "navigation taps preserve WebView accessibility dump evidence and use bounded label bounds when clickable ancestor metadata is absent")
-        "navigation taps handle WebView text nodes whose accessibility tree omits clickable ancestor metadata")
 
 
 require('adb shell am force-stop "$PACKAGE"' in smoke and
