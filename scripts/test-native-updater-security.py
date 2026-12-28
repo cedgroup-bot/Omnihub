@@ -156,13 +156,20 @@ require('private static final String TAG = "OmniHubUpdater"' in java and
 
 require("uiautomator dump" in smoke and
         "download & install" in smoke and
-        "Refusing to tap guessed coordinates" in smoke and
-        "screen_area * 0.30" in smoke and
-        "OmniHub-update-v$UPDATE_VERSION-*.apk" in smoke and
-        "sha256sum --check --status" in smoke and
-        "INSTALLER_FOREGROUND=1" in smoke and
-        "screen_w" not in smoke and "screen_h" not in smoke,
-        "updater smoke test locates the named CTA, verifies published APK bytes and confirms installer handoff without fixed coordinates")
+        'tap_accessibility_label "More"' in smoke and
+        'tap_accessibility_label "Check for updates"' in smoke and
+        "RECOVERY_ID_AFTER" in smoke and
+        'adb shell am force-stop "$PACKAGE"' in smoke,
+        "debug emulator drives the real updater UI and verifies DownloadManager recovery after force-stopping the app")
+
+require('LATEST_RELEASE_STATUS" == "404"' in smoke and
+        "No public OmniHub release exists yet" in smoke and
+        "production release workflow builds a signed baseline" in smoke,
+        "debug updater integration skips cleanly before the first public release instead of failing on a missing release asset")
+
+require("BASE_VERSION=" not in smoke and "OmniHub-previous.apk" not in smoke and
+        "INSTALLER_FOREGROUND=1" not in smoke,
+        "production-signed in-place upgrade and installer handoff are owned by the release workflow, not duplicated against a hard-coded old release")
 
 require("WebView accessibility may expose the visible label" in smoke and
         "clickable=true on both the text node and its ancestors" in smoke and
