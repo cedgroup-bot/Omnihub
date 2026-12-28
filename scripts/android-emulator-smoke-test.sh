@@ -389,9 +389,9 @@ if [[ "$RECOVERY_ID_AFTER" != "$RECOVERY_ID" ]]; then
 fi
 timeout 12s adb logcat -d -s OmniHubUpdater:I | grep -E "Download status; id=$RECOVERY_ID; state=(running|paused|successful); bytes=" | tail -n 5 || true
 echo "PASS: app process was killed during a real DownloadManager transfer and relaunched with the same persisted ID."
-adb shell svc wifi enable >/dev/null 2>&1 || true
-adb shell svc data enable >/dev/null 2>&1 || true
-adb emu network speed full >/dev/null 2>&1 || true
+# Keep the deliberately slow link until the job tears down the emulator. Restoring
+# full speed here could finish the production-signed release against the debug-
+# signed test install and trigger a legitimate certificate-mismatch rejection.
 
 echo "PASS: OmniHub recovered the same Android DownloadManager ID after its app process was force-stopped."
 echo "PASS: the installed app was not uninstalled or modified by the recovery test."
