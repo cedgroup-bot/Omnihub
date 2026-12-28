@@ -104,6 +104,10 @@ require("deadline=Date.now()+15*60*1000" not in js and
 require("OmniHubUpdater.setUpdatePhase({downloadId,phase})" in js and
         "Your downloaded APK is preserved" in js,
         "JavaScript persists updater lifecycle phases and preserves completed APKs for installer retry")
+
+require("const setPhase=phase=>OmniHubUpdater.setUpdatePhase({downloadId,phase});" in js and
+        "try{await setPhase('failed');}catch(phaseError)" in js,
+        "lifecycle persistence failures stop installer progression while failed-phase persistence errors remain safely reported")
 require("document.visibilityState==='hidden'" in js and
         "document.addEventListener('visibilitychange',onVisible)" in js,
         "backgrounded WebView waits for foreground recovery without timing out the Android transfer")
