@@ -8,6 +8,7 @@ js = Path("src/main.js").read_text()
 smoke = Path("scripts/android-emulator-smoke-test.sh").read_text()
 workflow = Path(".github/workflows/android-debug.yml").read_text()
 release_workflow = Path(".github/workflows/android-release.yml").read_text()
+release_smoke = Path("scripts/android-release-upgrade-test.sh").read_text()
 
 def require(condition, message):
     if not condition:
@@ -193,9 +194,11 @@ require("VITE_APP_VERSION=1.0.8" in workflow and
         "versionCode 108" in workflow and
         'versionName \\"1.0.8\\"' in workflow,
         "recovery emulator package and web versions both match the older baseline before signed-upgrade coverage")
-require("appops set" in smoke and "appops get" in smoke and
-        "REQUEST_INSTALL_PACKAGES" in smoke,
-        "CI grants and verifies the signed app's install-source permission before updater coverage")
+require('adb install --no-streaming -r "$NEW_APK"' in release_smoke and
+        "Applying new APK over existing installation" in release_smoke and
+        'grep -F "versionName=$EXPECTED_VERSION"' in release_smoke and
+        "Previous installation confirmed" in release_smoke,
+        "production release validation installs the new signed APK over an existing installation and verifies the upgraded version without uninstalling")
 require("target: default" in workflow and "target: google_apis" not in workflow and
         "host-runner-state.txt" in workflow and "emu-crash-*" in workflow,
         "debug emulator matches the stable release system image and persists host crashpad diagnostics")
