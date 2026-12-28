@@ -114,8 +114,11 @@ async function recoverSavedUpdate(){
   if(!saved?.active)return;
   // Recover the narrow crash window between DownloadManager.enqueue() and
   // persisting its returned ID by retrying the native title-based lookup.
-  for(let attempt=0;!saved.downloadId&&attempt<12;attempt++){
-   await new Promise(resolve=>setTimeout(resolve,750));
+  // Keep checking through the bounded native enqueue-recovery grace period.
+  // If the process died before DownloadManager accepted the request, native
+  // recovery expires the orphaned intent and the user can safely retry.
+  for(let attempt=0;!saved.downloadId&&attempt<35;attempt++){
+   await new Promise(resolve=>setTimeout(resolve,1000));
    saved=await OmniHubUpdater.getActiveDownload();
    if(!saved?.active)return;
   }
