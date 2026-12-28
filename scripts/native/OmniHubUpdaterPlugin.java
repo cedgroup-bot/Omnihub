@@ -88,7 +88,13 @@ public class OmniHubUpdaterPlugin extends Plugin {
             // blocks every future update forever. Never expire a row we did recover.
             if (id.isEmpty() && "enqueuing".equals(prefs.getString("phase", ""))) {
                 long enqueuedAt = prefs.getLong("enqueuedAt", 0L);
-                if (enqueuedAt > 0L && System.currentTimeMillis() - enqueuedAt >= ENQUEUE_RECOVERY_GRACE_MS) {
+                if (enqueuedAt <= 0L) {
+                    enqueuedAt = System.currentTimeMillis();
+                    if (!updatePrefs().edit().putLong("enqueuedAt", enqueuedAt).commit()) {
+                        throw new IllegalStateException("Could not persist the enqueue recovery timestamp.");
+                    }
+                }
+                if (System.currentTimeMillis() - enqueuedAt >= ENQUEUE_RECOVERY_GRACE_MS) {
                     clearSavedUpdate();
                     com.getcapacitor.JSObject expired = new com.getcapacitor.JSObject();
                     expired.put("active", false);
