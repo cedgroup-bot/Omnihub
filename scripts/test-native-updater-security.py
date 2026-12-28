@@ -220,7 +220,7 @@ require("Build production-signed first-release upgrade baseline" in release_work
 require('VITE_APP_VERSION="$CURRENT_VERSION" npm run build' in release_workflow and
         "Restoring and rebuilding the actual release APK" in release_workflow and
         "Compare signing certificate with upgrade baseline" in release_workflow and
-        'New APK certificate does not match the upgrade baseline' in release_workflow,
+        'New APK signing certificate does not match the upgrade baseline' in release_workflow,
         "first-release baseline build restores the requested production APK and retains strict signing-certificate equality")
 
 print("Native updater security regression checks passed.")
