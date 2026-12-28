@@ -68,6 +68,7 @@ require("An update is being recovered by Android" in java and
 
 require("ENQUEUE_RECOVERY_GRACE_MS = 30_000L" in java and
         'prefs.getLong("enqueuedAt", 0L)' in java and
+        'putLong("enqueuedAt", enqueuedAt)' in java and
         "recoveryExpired" in java and
         "Could not persist the recovered DownloadManager ID." in java,
         "orphaned pre-enqueue intent expires safely while a discovered transfer ID is synchronously persisted")
