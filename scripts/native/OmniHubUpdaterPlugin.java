@@ -35,23 +35,33 @@ public class OmniHubUpdaterPlugin extends Plugin {
         return getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
+    // If the process dies between the pre-enqueue commit and DownloadManager.enqueue(),
+    // no download ID exists to recover. Keep that uncertain window bounded: query by the
+    // unique request title first, then retire only an orphaned enqueue intent after grace.
+    private static final long ENQUEUE_RECOVERY_GRACE_MS = 30_000L;
+
     private void saveUpdate(String id, String url, String fileName, String version, String sha256, String phase) {
-        boolean saved = updatePrefs().edit()
+        android.content.SharedPreferences prefs = updatePrefs();
+        android.content.SharedPreferences.Editor editor = prefs.edit()
             .putString("downloadId", id == null ? "" : id)
             .putString("url", url == null ? "" : url)
             .putString("fileName", fileName == null ? "" : fileName)
             .putString("version", version == null ? "" : version)
             .putString("sha256", sha256 == null ? "" : sha256)
-            .putString("phase", phase == null ? "unknown" : phase)
-            .commit();
-        if (!saved) throw new IllegalStateException("Could not persist the OmniHub update state.");
+            .putString("phase", phase == null ? "unknown" : phase);
+        if (id == null || id.isEmpty()) {
+            editor.putLong("enqueuedAt", System.currentTimeMillis());
+        } else if (!prefs.contains("enqueuedAt")) {
+            editor.putLong("enqueuedAt", System.currentTimeMillis());
+        }
+        if (!editor.commit()) throw new IllegalStateException("Could not persist the OmniHub update state.");
     }
 
     private void clearSavedUpdate() {
         updatePrefs().edit().clear().commit();
     }
 
-    private com.getcapacitor.JSObject activeUpdateResult() throws Exception {
+    private synchronized com.getcapacitor.JSObject activeUpdateResult() throws Exception {
         android.content.SharedPreferences prefs = updatePrefs();
         String id = prefs.getString("downloadId", "");
         String fileName = prefs.getString("fileName", "");
@@ -65,10 +75,25 @@ public class OmniHubUpdaterPlugin extends Plugin {
                     while (all.moveToNext()) {
                         if (titleColumn >= 0 && idColumn >= 0 && title.equals(all.getString(titleColumn))) {
                             id = Long.toString(all.getLong(idColumn));
-                            updatePrefs().edit().putString("downloadId", id).commit();
+                            if (!updatePrefs().edit().putString("downloadId", id).commit()) {
+                                throw new IllegalStateException("Could not persist the recovered DownloadManager ID.");
+                            }
                             break;
                         }
                     }
+                }
+            }
+            // A process can die after saving the enqueue intent but before enqueue()
+            // actually creates a DownloadManager row. Without an expiry this orphan
+            // blocks every future update forever. Never expire a row we did recover.
+            if (id.isEmpty() && "enqueuing".equals(prefs.getString("phase", ""))) {
+                long enqueuedAt = prefs.getLong("enqueuedAt", 0L);
+                if (enqueuedAt > 0L && System.currentTimeMillis() - enqueuedAt >= ENQUEUE_RECOVERY_GRACE_MS) {
+                    clearSavedUpdate();
+                    com.getcapacitor.JSObject expired = new com.getcapacitor.JSObject();
+                    expired.put("active", false);
+                    expired.put("recoveryExpired", true);
+                    return expired;
                 }
             }
         }
@@ -239,7 +264,7 @@ public class OmniHubUpdaterPlugin extends Plugin {
     }
 
     @PluginMethod
-    public void startDownload(PluginCall call) {
+    public synchronized void startDownload(PluginCall call) {
         String url = call.getString("url");
         String fileName = call.getString("fileName", "OmniHub-update.apk");
         // DownloadManager accepts a caller-supplied destination name. Restrict it to a
@@ -343,7 +368,7 @@ public class OmniHubUpdaterPlugin extends Plugin {
     }
 
     @PluginMethod
-    public void cancelDownload(PluginCall call) {
+    public synchronized void cancelDownload(PluginCall call) {
         long id = readDownloadId(call);
         if (id < 0) { call.reject("Invalid download ID."); return; }
         try {
