@@ -65,6 +65,16 @@ require("An update is being recovered by Android" in java and
         "boolean sameRelease" in java and
         "A different OmniHub update is already active" in java,
         "native enqueue prevents duplicates and only reuses a transfer for the exact same release")
+
+require("ENQUEUE_RECOVERY_GRACE_MS = 30_000L" in java and
+        'prefs.getLong("enqueuedAt", 0L)' in java and
+        "recoveryExpired" in java and
+        "Could not persist the recovered DownloadManager ID." in java,
+        "orphaned pre-enqueue intent expires safely while a discovered transfer ID is synchronously persisted")
+require("public synchronized void startDownload(PluginCall call)" in java and
+        "public synchronized void cancelDownload(PluginCall call)" in java and
+        "private synchronized com.getcapacitor.JSObject activeUpdateResult()" in java,
+        "enqueue, recovery and cancellation are serialized to prevent concurrent duplicate state transitions")
 require("comparison <= 0" in java and
         "result.put(\"installed\", true)" in java,
         "native startup reconciles saved update metadata against the installed app version")
